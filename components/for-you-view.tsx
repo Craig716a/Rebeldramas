@@ -63,7 +63,7 @@ function CoverAction({
 }
 
 export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }: ForYouViewProps) {
-  const { state, runAction, notify, openVip, navigate } = useViewer()
+  const { state, runAction, notify, navigate } = useViewer()
   const [dramas, setDramas] = useState<Drama[]>([])
   const [feedLoading, setFeedLoading] = useState(true)
   const [feedError, setFeedError] = useState(false)
@@ -81,7 +81,6 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
   const pageRef = useRef(0)
   const hasMoreRef = useRef(true)
   const loadingRef = useRef(false)
-  const vip = state.profile.vip
 
   dramasRef.current = dramas
 
@@ -178,21 +177,12 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
         requestedDrama.episodeCount,
       )
 
-      if (episode > 1 && !state.profile.vip) {
-        setIndex(requestedIndex)
-        setPlayer(null)
-        notify('VIP unlocks every episode. The preview is free.', 'info')
-        openVip()
-        onLaunchHandled()
-        return
-      }
-
       const canResume =
         requestedPref.progressEpisode === episode && requestedPref.progressSeconds > 0.5
       openPlayer(requestedIndex, episode, canResume ? requestedPref.progressSeconds : 0)
       onLaunchHandled()
     })()
-  }, [launchRequest, notify, onLaunchHandled, openPlayer, openVip, resolveDrama, state])
+  }, [launchRequest, notify, onLaunchHandled, openPlayer, resolveDrama, state])
 
   const handleNextDrama = useCallback(() => {
     const length = dramasRef.current.length
@@ -250,20 +240,18 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
 
   function playFromCover(episode: number) {
     if (!drama) return
-    if (episode > 1 && !vip) {
-      setEpisodesOpen(false)
-      notify('VIP unlocks every episode. The preview is free.', 'info')
-      openVip()
-      return
-    }
     const canResume = pref.progressEpisode === episode && pref.progressSeconds > 0.5
     setEpisodesOpen(false)
     openPlayer(index, episode, canResume ? pref.progressSeconds : 0)
   }
 
-  function lockFromSheet() {
+  function startWatching() {
+    if (!drama) return
+    const targetEpisode =
+      pref.progressEpisode > 0 ? Math.min(pref.progressEpisode, drama.episodeCount) : 1
+    const canResume = pref.progressEpisode === targetEpisode && pref.progressSeconds > 0.5
     setEpisodesOpen(false)
-    openVip()
+    openPlayer(index, targetEpisode, canResume ? pref.progressSeconds : 0)
   }
 
   function toggleLike() {
@@ -414,16 +402,18 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
               </h1>
               <p className="mt-2 line-clamp-2 text-pretty text-[13.5px] font-medium leading-snug text-white/85 [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                 {drama.primaryTrope ? `${drama.primaryTrope} · ` : ''}
-                Episode 1 is playing now. Tap play for full episodes.
+                All {drama.episodeCount} episodes free to watch.
               </p>
               <button
                 type="button"
-                onClick={() => setEpisodesOpen(true)}
+                onClick={startWatching}
                 className="mt-4 flex h-13 w-full items-center justify-between gap-2 rounded-2xl bg-primary px-4 text-primary-foreground shadow-[0_14px_34px_-12px] shadow-primary/80 transition hover:bg-primary/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 <span className="flex items-center gap-2 text-[15px] font-bold">
                   <Play className="size-4 fill-current" aria-hidden="true" />
-                  Watch now
+                  {pref.progressEpisode > 0
+                    ? `Continue episode ${Math.min(pref.progressEpisode, drama.episodeCount)}`
+                    : 'Watch now'}
                 </span>
                 <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-white/90">
                   <Volume2 className="size-3.5" aria-hidden="true" />
@@ -431,7 +421,10 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
                 </span>
               </button>
               <p className="mt-2 text-[11px] text-white/60">
-                Episode 1 free · {vip ? 'Every episode unlocked' : 'VIP unlocks all episodes'}
+                {pref.progressEpisode > 0
+                  ? `Picking up at episode ${Math.min(pref.progressEpisode, drama.episodeCount)}`
+                  : 'Starts from episode 1'}{' '}
+                · All episodes free
               </p>
             </div>
 
@@ -465,8 +458,7 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
         open={episodesOpen}
         onClose={() => setEpisodesOpen(false)}
         onPlay={playFromCover}
-        onLocked={lockFromSheet}
-        currentEpisode={1}
+        currentEpisode={pref.progressEpisode > 0 ? pref.progressEpisode : 1}
       />
     </div>
   )

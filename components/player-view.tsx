@@ -3,7 +3,6 @@
 import {
   ArrowLeft,
   Bookmark,
-  Crown,
   Heart,
   ListVideo,
   Loader2,
@@ -110,8 +109,7 @@ export function PlayerView({
   onExit,
   onNextDrama,
 }: PlayerViewProps) {
-  const { state, runAction, notify, openVip } = useViewer()
-  const vip = state.profile.vip
+  const { state, runAction, notify } = useViewer()
   const total = drama.episodeCount
   const pref = preferenceOf(state, drama.id)
 
@@ -140,12 +138,10 @@ export function PlayerView({
   const endedRef = useRef(false)
   const speedRef = useRef(1)
   const mutedRef = useRef(!state.profile.soundOn)
-  const vipRef = useRef(vip)
   const onExitRef = useRef(onExit)
   const onNextDramaRef = useRef(onNextDrama)
   const episodesOpenRef = useRef(false)
 
-  vipRef.current = vip
   onExitRef.current = onExit
   onNextDramaRef.current = onNextDrama
   mutedRef.current = muted
@@ -205,11 +201,6 @@ export function PlayerView({
   const goToEpisode = useCallback(
     (target: number): boolean => {
       const next = Math.min(Math.max(target, 1), total)
-      if (next > 1 && !vipRef.current) {
-        notify('VIP unlocks every episode. The preview is free.', 'info')
-        openVip()
-        return false
-      }
 
       if (timeRef.current > 0.5 && !endedRef.current) {
         reportProgress(episodeRef.current, timeRef.current)
@@ -231,7 +222,7 @@ export function PlayerView({
       setToken((value) => value + 1)
       return true
     },
-    [notify, openVip, reportProgress, total],
+    [reportProgress, total],
   )
 
   const goNext = useCallback(() => {
@@ -275,13 +266,11 @@ export function PlayerView({
       const timer = window.setTimeout(() => onNextDramaRef.current(), 900)
       return () => window.clearTimeout(timer)
     }
-    if (vip) {
-      const timer = window.setTimeout(() => {
-        goToEpisode(episode + 1)
-      }, 550)
-      return () => window.clearTimeout(timer)
-    }
-  }, [ended, episode, goToEpisode, total, vip])
+    const timer = window.setTimeout(() => {
+      goToEpisode(episode + 1)
+    }, 550)
+    return () => window.clearTimeout(timer)
+  }, [ended, episode, goToEpisode, total])
 
   function handleLoadedMetadata() {
     const video = videoRef.current
@@ -291,7 +280,7 @@ export function PlayerView({
     setDuration(realDuration)
 
     const pending = pendingStartRef.current
-    const start = realDuration > 0 && pending > 0.3 && pending < realDuration - 0.4 ? pending : 0
+    const start = realDuration > 0 && pending > 0.3 && pending < realDuration - 1 ? pending : 0
     try {
       if (start > 0) video.currentTime = start
     } catch {
@@ -327,7 +316,18 @@ export function PlayerView({
     setEnded(true)
     setPlaying(false)
     setBuffering(false)
-    reportProgress(episodeRef.current, finalTime)
+    const finishedEpisode = episodeRef.current
+    if (finishedEpisode < total) {
+      const nextEpisode = finishedEpisode + 1
+      void runAction(
+        { type: 'drama/progress', dramaId: drama.id, episode: nextEpisode, seconds: 0 },
+        (current) =>
+          patchPreference(current, drama.id, { progressEpisode: nextEpisode, progressSeconds: 0 }),
+        { silent: true },
+      )
+      return
+    }
+    reportProgress(finishedEpisode, finalTime)
   }
 
   function togglePlay() {
@@ -403,11 +403,6 @@ export function PlayerView({
     if (started) setEpisodesOpen(false)
   }
 
-  function lockFromSheet() {
-    setEpisodesOpen(false)
-    openVip()
-  }
-
   function toggleLike() {
     const next = !pref.liked
     void runAction(
@@ -463,8 +458,7 @@ export function PlayerView({
   }
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
-  const showPaywall = ended && episode < total && !vip
-  const showNextStory = ended && episode >= total && vip
+  const showNextStory = ended && episode >= total
   const remaining = Math.max(0, duration - currentTime)
 
   return (
@@ -562,17 +556,6 @@ export function PlayerView({
           </p>
           <p className="truncate text-[14px] font-semibold text-white">{drama.title}</p>
         </div>
-        {!vip && (
-          <button
-            type="button"
-            onClick={openVip}
-            aria-label="Open VIP preview"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-gold/30 bg-black/45 px-3 text-gold backdrop-blur-md transition hover:bg-gold/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
-          >
-            <Crown className="size-3.5 fill-current" aria-hidden="true" />
-            <span className="text-[11px] font-bold tracking-wide">VIP</span>
-          </button>
-        )}
       </div>
 
       <div className="absolute bottom-[calc(136px+env(safe-area-inset-bottom))] right-3 z-20 flex flex-col items-center gap-4">
@@ -668,54 +651,6 @@ export function PlayerView({
         </div>
       )}
 
-      {showPaywall && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Unlock episode ${episode + 1} with VIP`}
-          className="absolute inset-0 z-30 flex flex-col bg-black/85 px-5 pb-8 pt-4 backdrop-blur-md"
-        >
-          <button
-            type="button"
-            onClick={handleExit}
-            aria-label="Back to Home"
-            className="grid size-10 place-items-center self-start rounded-full border border-white/15 bg-white/5 text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            <ArrowLeft className="size-5" aria-hidden="true" />
-          </button>
-          <div className="flex flex-1 flex-col items-center justify-center text-center">
-            <span className="grid size-16 place-items-center rounded-2xl border border-gold/30 bg-gold/10 text-gold">
-              <Crown className="size-8" aria-hidden="true" />
-            </span>
-            <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-gold">
-              VIP preview
-            </p>
-            <h2 className="mt-2 text-balance font-display text-[34px] uppercase leading-[0.98] tracking-wide text-white">
-              Episode {episode + 1} is waiting
-            </h2>
-            <p className="mt-3 max-w-[285px] text-pretty text-[13.5px] leading-relaxed text-white/70">
-              Unlock all {total} episodes of {drama.title} with VIP. It’s free during preview — no
-              card needed.
-            </p>
-            <button
-              type="button"
-              onClick={openVip}
-              className="mt-6 flex h-13 w-full max-w-[310px] items-center justify-center gap-2 rounded-2xl bg-gold text-[15px] font-bold text-gold-foreground shadow-[0_12px_30px_-12px] shadow-gold/70 transition hover:bg-gold/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              <Crown className="size-4" aria-hidden="true" />
-              Unlock VIP preview — free
-            </button>
-            <button
-              type="button"
-              onClick={() => goToEpisode(1)}
-              className="mt-2 h-11 rounded-xl px-4 text-[13px] font-semibold text-white/70 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              Replay episode 1
-            </button>
-          </div>
-        </div>
-      )}
-
       {showNextStory && (
         <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md">
           <Loader2 className="size-7 animate-spin text-primary" aria-hidden="true" />
@@ -731,7 +666,6 @@ export function PlayerView({
         open={episodesOpen}
         onClose={() => setEpisodesOpen(false)}
         onPlay={playFromSheet}
-        onLocked={lockFromSheet}
         currentEpisode={episode}
       />
     </div>
