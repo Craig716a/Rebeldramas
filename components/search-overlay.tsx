@@ -35,7 +35,7 @@ export function SearchOverlay({ onClose, onSelect }: SearchOverlayProps) {
   return (
     <div
       role="search"
-      aria-label="Search Reelora"
+      aria-label="Search Rebel Dramas"
       className="absolute inset-0 z-40 flex flex-col bg-background"
     >
       <div className="flex shrink-0 items-center gap-2 px-4 pb-3 pt-4">

@@ -180,7 +180,7 @@ const FAQS = [
   {
     question: 'Why are later episodes locked?',
     answer:
-      'Episode 1 of every story is free. Episodes 2 and beyond open when VIP is active — which is a free preview while Reelora is in soft launch.',
+      'Every episode of every story is free to watch. VIP adds bonus perks and is a free preview while Rebel Dramas is in soft launch.',
   },
   {
     question: 'How does the episode player work?',
@@ -195,7 +195,7 @@ const FAQS = [
   {
     question: 'Where do the stories come from?',
     answer:
-      'Every story, poster, and episode clip in Reelora is original content made for this app. Each episode is a short, locally hosted preview.',
+      'Every story, poster, and episode clip in Rebel Dramas is original content made for this app. Each episode is a short, locally hosted preview.',
   },
 ]
 
@@ -222,7 +222,7 @@ export function HelpSheet({ open, onClose }: SheetControlProps) {
           ))}
         </div>
         <p className="mt-4 text-center text-[11.5px] leading-relaxed text-muted-foreground">
-          Reelora is a microdrama preview experience. New stories and features are added regularly.
+          Rebel Dramas is a microdrama preview experience. New stories and features are added regularly.
         </p>
       </div>
     </BottomSheet>

@@ -36,7 +36,7 @@ export function VipSheet({ open, onClose }: VipSheetProps) {
   }
 
   return (
-    <BottomSheet open={open} onClose={onClose} label="Reelora VIP">
+    <BottomSheet open={open} onClose={onClose} label="Rebel Dramas VIP">
       <div className="relative overflow-hidden px-5 pb-2 pt-3">
         <div
           aria-hidden="true"
@@ -48,7 +48,7 @@ export function VipSheet({ open, onClose }: VipSheetProps) {
               <Crown className="size-6" aria-hidden="true" />
             </span>
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-gold">Reelora VIP</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-gold">Rebel Dramas VIP</p>
               <h2 className="font-display text-3xl uppercase tracking-wide text-foreground">
                 {active ? 'You’re in' : 'All access'}
               </h2>
@@ -67,7 +67,7 @@ export function VipSheet({ open, onClose }: VipSheetProps) {
         <p className="relative mt-4 text-sm leading-relaxed text-muted-foreground">
           {active
             ? 'Your VIP preview is active on this device. Every episode, every ending — unlocked.'
-            : 'Unlock every episode and skip the wait. This preview is on us while Reelora is in soft launch.'}
+            : 'Unlock every episode and skip the wait. This preview is on us while Rebel Dramas is in soft launch.'}
         </p>
 
         <ul className="relative mt-5 space-y-3">

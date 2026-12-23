@@ -64,7 +64,7 @@ export function DramaDetailSheet({ drama, onClose }: DramaDetailSheetProps) {
     url.searchParams.set('drama', detail.id)
     const shareData = {
       title: detail.title,
-      text: detail.synopsis ?? `${detail.title} on Reelora`,
+      text: detail.synopsis ?? `${detail.title} on Rebel Dramas`,
       url: url.toString(),
     }
     try {

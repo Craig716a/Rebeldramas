@@ -252,7 +252,7 @@ export function ProfileView() {
         </section>
 
         <section
-          aria-label="Reelora VIP"
+          aria-label="Rebel Dramas VIP"
           className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#ffd988] via-gold to-[#f09a22] p-4 text-gold-foreground shadow-[0_18px_40px_-24px] shadow-gold/70"
         >
           <Crown
@@ -265,7 +265,7 @@ export function ProfileView() {
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gold-foreground/65">
-                {profile.vip ? 'VIP preview active' : 'Reelora VIP'}
+                {profile.vip ? 'VIP preview active' : 'Rebel Dramas VIP'}
               </p>
               <h2 className="mt-0.5 text-balance text-[17px] font-bold leading-snug">
                 {profile.vip

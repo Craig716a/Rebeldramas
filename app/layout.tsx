@@ -17,10 +17,10 @@ const anton = Anton({
 })
 
 export const metadata: Metadata = {
-  title: 'Reelora — Vertical Microdramas',
+  title: 'Rebel Dramas — Vertical Microdramas',
   description:
-    'Swipe into short, vertical microdramas. Preview episode one free, unlock every episode, and continue right where you left off.',
-  applicationName: 'Reelora',
+    'Swipe into short, vertical microdramas. Every episode is free, and you continue right where you left off.',
+  applicationName: 'Rebel Dramas',
   generator: 'v0.app',
   icons: {
     icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Reelora',
+    title: 'Rebel Dramas',
   },
 }
 

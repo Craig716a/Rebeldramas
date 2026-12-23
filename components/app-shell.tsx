@@ -162,7 +162,9 @@ export function AppShell({ initialState }: { initialState: ViewerState | null })
               <span className="grid size-14 place-items-center rounded-2xl bg-primary font-display text-3xl text-primary-foreground">
                 R
               </span>
-              <p className="mt-4 font-display text-2xl tracking-[0.2em] text-foreground">REELORA</p>
+              <p className="mt-4 font-display text-2xl tracking-[0.14em] text-foreground">
+                REBEL DRAMAS
+              </p>
               <Loader2 className="mt-5 size-5 animate-spin text-primary" aria-hidden="true" />
               <span className="sr-only">Loading your experience</span>
             </>

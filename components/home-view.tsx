@@ -40,14 +40,14 @@ export function HomeView() {
             <span className="grid size-7 place-items-center rounded-lg bg-primary font-display text-[19px] leading-none text-primary-foreground">
               R
             </span>
-            <span className="font-display text-[23px] leading-none tracking-[0.08em] text-foreground">
-              REELORA
+            <span className="font-display text-[18px] leading-none tracking-[0.06em] text-foreground">
+              REBEL DRAMAS
             </span>
           </div>
           <button
             type="button"
             onClick={openVip}
-            aria-label="Open Reelora VIP"
+            aria-label="Open Rebel Dramas VIP"
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-gold/25 bg-gold/10 pl-2.5 pr-3.5 text-gold transition hover:bg-gold/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
           >
             <Crown className="size-4 fill-current" aria-hidden="true" />
