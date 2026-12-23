@@ -53,7 +53,7 @@ export default function RootLayout({
         className={`${inter.variable} ${anton.variable} bg-background font-sans text-foreground antialiased`}
       >
         {children}
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        <Analytics />
       </body>
     </html>
   )
