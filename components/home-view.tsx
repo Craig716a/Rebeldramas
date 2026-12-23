@@ -3,10 +3,8 @@
 import { Crown, Flame, Loader2, Search, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
-import { DramaDetailSheet } from '@/components/drama-detail-sheet'
 import { SearchOverlay } from '@/components/search-overlay'
 import { useViewer } from '@/components/viewer-context'
-import type { Drama } from '@/lib/dramas'
 import { useCatalogFeed } from '@/lib/use-catalog'
 import { cn } from '@/lib/utils'
 
@@ -18,11 +16,10 @@ const SECTIONS: Array<{ id: Section; label: string; flame?: boolean }> = [
 ]
 
 export function HomeView() {
-  const { openVip } = useViewer()
+  const { openVip, launchDrama } = useViewer()
   const [section, setSection] = useState<Section>('new')
   const [trope, setTrope] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [selected, setSelected] = useState<Drama | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const { dramas, tropes, total, hasMore, loading, loadingMore, error, loadMore } = useCatalogFeed({
@@ -170,8 +167,8 @@ export function HomeView() {
               >
                 <button
                   type="button"
-                  onClick={() => setSelected(drama)}
-                  aria-label={`Open ${drama.title}`}
+                  onClick={() => launchDrama(drama.id)}
+                  aria-label={`Play ${drama.title}`}
                   className="group block w-full text-left focus-visible:outline-none"
                 >
                   <div className="relative aspect-[3/4.05] overflow-hidden bg-surface-raised">
@@ -222,10 +219,14 @@ export function HomeView() {
       </div>
 
       {searchOpen && (
-        <SearchOverlay onClose={() => setSearchOpen(false)} onSelect={(drama) => setSelected(drama)} />
+        <SearchOverlay
+          onClose={() => setSearchOpen(false)}
+          onSelect={(drama) => {
+            setSearchOpen(false)
+            launchDrama(drama.id)
+          }}
+        />
       )}
-
-      <DramaDetailSheet drama={selected} onClose={() => setSelected(null)} />
     </div>
   )
 }

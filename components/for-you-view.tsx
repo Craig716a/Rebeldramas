@@ -1,6 +1,6 @@
 'use client'
 
-import { Bookmark, Heart, ListVideo, Loader2, Play, RotateCw, Volume2 } from 'lucide-react'
+import { ArrowLeft, Bookmark, Heart, ListVideo, Loader2, Play, RotateCw, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BadgeTag, PosterImage } from '@/components/drama-bits'
 import { EpisodeSheet } from '@/components/episode-sheet'
@@ -63,7 +63,7 @@ function CoverAction({
 }
 
 export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }: ForYouViewProps) {
-  const { state, runAction, notify, openVip } = useViewer()
+  const { state, runAction, notify, openVip, navigate } = useViewer()
   const [dramas, setDramas] = useState<Drama[]>([])
   const [feedLoading, setFeedLoading] = useState(true)
   const [feedError, setFeedError] = useState(false)
@@ -71,6 +71,8 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
   const [player, setPlayer] = useState<PlayerSession | null>(null)
   const [episodesOpen, setEpisodesOpen] = useState(false)
   const [previewEnabled, setPreviewEnabled] = useState(false)
+  const [previewAudioBlocked, setPreviewAudioBlocked] = useState(false)
+  const [previewSoundRetry, setPreviewSoundRetry] = useState(0)
   const sessionRef = useRef(0)
   const handledLaunchRef = useRef<number | null>(null)
   const wheelLockRef = useRef(0)
@@ -201,9 +203,8 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
   const handleExit = useCallback(() => {
     setEpisodesOpen(false)
     setPlayer(null)
-    const length = dramasRef.current.length
-    setIndex((current) => (length === 0 ? 0 : (current + 1) % length))
-  }, [])
+    navigate('home')
+  }, [navigate])
 
   function goToCover(offset: number) {
     setIndex((current) => {
@@ -351,6 +352,10 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
             key={`${drama.id}-preview`}
             dramaId={drama.id}
             poster={drama.poster}
+            sound
+            paused={episodesOpen}
+            soundRetry={previewSoundRetry}
+            onAudioBlocked={setPreviewAudioBlocked}
           />
         )}
       </div>
@@ -364,15 +369,36 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
       />
 
       <div className="relative z-10 flex h-full flex-col">
-        <div className="flex shrink-0 items-center justify-between px-4 pt-4">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/35 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/85 backdrop-blur-md">
-            <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-            For You
-          </span>
-          <span className="text-[11px] font-semibold tabular-nums tracking-[0.16em] text-white/65">
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              aria-label="Back to Home"
+              className="grid size-10 shrink-0 place-items-center rounded-full border border-white/15 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <ArrowLeft className="size-5" aria-hidden="true" />
+            </button>
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/35 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/85 backdrop-blur-md">
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+              For You
+            </span>
+          </div>
+          <span className="shrink-0 text-[11px] font-semibold tabular-nums tracking-[0.16em] text-white/65">
             {String(index + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
           </span>
         </div>
+
+        {previewEnabled && previewAudioBlocked && !episodesOpen && (
+          <button
+            type="button"
+            onClick={() => setPreviewSoundRetry((value) => value + 1)}
+            className="absolute left-1/2 top-[74px] z-20 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[12px] font-bold text-primary-foreground shadow-lg transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <Volume2 className="size-4" aria-hidden="true" />
+            Tap for sound
+          </button>
+        )}
 
         <div className="flex min-h-0 flex-1 items-end p-4">
           <div className="flex w-full items-end gap-3">
@@ -388,7 +414,7 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
               </h1>
               <p className="mt-2 line-clamp-2 text-pretty text-[13.5px] font-medium leading-snug text-white/85 [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                 {drama.primaryTrope ? `${drama.primaryTrope} · ` : ''}
-                Episode 1 preview is playing muted. Tap play for full episodes.
+                Episode 1 is playing now. Tap play for full episodes.
               </p>
               <button
                 type="button"
@@ -440,6 +466,7 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
         onClose={() => setEpisodesOpen(false)}
         onPlay={playFromCover}
         onLocked={lockFromSheet}
+        currentEpisode={1}
       />
     </div>
   )

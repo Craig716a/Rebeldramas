@@ -8,11 +8,30 @@ type PreviewVideoProps = {
   dramaId: string
   poster: string
   className?: string
+  sound?: boolean
+  paused?: boolean
+  soundRetry?: number
+  onAudioBlocked?: (blocked: boolean) => void
 }
 
-export function PreviewVideo({ dramaId, poster, className }: PreviewVideoProps) {
+export function PreviewVideo({
+  dramaId,
+  poster,
+  className,
+  sound = false,
+  paused = false,
+  soundRetry = 0,
+  onAudioBlocked,
+}: PreviewVideoProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [failed, setFailed] = useState(false)
+  const soundRef = useRef(sound)
+  const pausedRef = useRef(paused)
+  const onAudioBlockedRef = useRef(onAudioBlocked)
+
+  soundRef.current = sound
+  pausedRef.current = paused
+  onAudioBlockedRef.current = onAudioBlocked
 
   useEffect(() => {
     setFailed(false)
@@ -25,18 +44,51 @@ export function PreviewVideo({ dramaId, poster, className }: PreviewVideoProps) 
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
-    video.muted = true
-    const start = () => {
-      void video.play().catch(() => undefined)
+    let cancelled = false
+
+    const start = async () => {
+      if (cancelled || pausedRef.current) return
+
+      if (soundRef.current) {
+        video.muted = false
+        try {
+          await video.play()
+          if (!cancelled) onAudioBlockedRef.current?.(false)
+          return
+        } catch {
+          // Unmuted autoplay can be rejected until the browser sees a user gesture.
+        }
+      }
+
+      video.muted = true
+      if (soundRef.current && !cancelled) onAudioBlockedRef.current?.(true)
+      try {
+        await video.play()
+      } catch {
+        // The stream may not be buffered yet; loadeddata/canplay will try again.
+      }
     }
-    video.addEventListener('loadeddata', start)
-    video.addEventListener('canplay', start)
-    start()
+
+    if (pausedRef.current) {
+      video.pause()
+      return () => {
+        cancelled = true
+      }
+    }
+
+    const handleReady = () => {
+      void start()
+    }
+    video.addEventListener('loadeddata', handleReady)
+    video.addEventListener('canplay', handleReady)
+    void start()
+
     return () => {
-      video.removeEventListener('loadeddata', start)
-      video.removeEventListener('canplay', start)
+      cancelled = true
+      video.removeEventListener('loadeddata', handleReady)
+      video.removeEventListener('canplay', handleReady)
     }
-  }, [dramaId, failed])
+  }, [dramaId, failed, paused, soundRetry, sound])
 
   if (failed) return null
 

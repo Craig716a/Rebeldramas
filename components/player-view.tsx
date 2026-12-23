@@ -551,7 +551,7 @@ export function PlayerView({
         <button
           type="button"
           onClick={handleExit}
-          aria-label="Back to For You"
+          aria-label="Back to Home"
           className="grid size-10 shrink-0 place-items-center rounded-full border border-white/15 bg-black/40 text-white backdrop-blur-md transition hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <ArrowLeft className="size-5" aria-hidden="true" />
@@ -641,7 +641,7 @@ export function PlayerView({
           <button
             type="button"
             onClick={handleExit}
-            aria-label="Back to For You"
+            aria-label="Back to Home"
             className="grid size-10 place-items-center self-start rounded-full border border-white/15 bg-white/5 text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <ArrowLeft className="size-5" aria-hidden="true" />
@@ -678,7 +678,7 @@ export function PlayerView({
           <button
             type="button"
             onClick={handleExit}
-            aria-label="Back to For You"
+            aria-label="Back to Home"
             className="grid size-10 place-items-center self-start rounded-full border border-white/15 bg-white/5 text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <ArrowLeft className="size-5" aria-hidden="true" />

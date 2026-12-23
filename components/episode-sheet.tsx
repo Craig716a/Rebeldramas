@@ -1,6 +1,6 @@
 'use client'
 
-import { Crown, Play, X } from 'lucide-react'
+import { Crown, X } from 'lucide-react'
 import { BottomSheet } from '@/components/ui/sheet'
 import { useViewer } from '@/components/viewer-context'
 import type { Drama } from '@/lib/dramas'
@@ -71,7 +71,10 @@ export function EpisodeSheet({
         </div>
       )}
 
-      <ul className="no-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto px-5 pb-3">
+      <ul
+        className="no-scrollbar grid min-h-0 flex-1 grid-cols-5 content-start gap-2 overflow-y-auto px-4 pb-3"
+        aria-label="Episodes"
+      >
         {episodeNumbers.map((number) => {
           const locked = !vip && number > 1
           const isCurrent = currentEpisode === number
@@ -80,56 +83,26 @@ export function EpisodeSheet({
               <button
                 type="button"
                 onClick={() => (locked ? onLocked() : onPlay(number))}
-                aria-label={`Episode ${number}${locked ? ' — VIP required' : ''}`}
+                aria-label={`Episode ${number}${isCurrent ? ' — now playing' : locked ? ' — VIP required' : ''}`}
+                aria-current={isCurrent ? 'true' : undefined}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'relative flex aspect-square w-full items-center justify-center rounded-xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
                   isCurrent
-                    ? 'border-primary/45 bg-primary/10'
-                    : 'border-white/[0.06] bg-surface-raised/50 hover:border-white/15 hover:bg-surface-raised',
+                    ? 'border-primary bg-primary text-primary-foreground shadow-[0_8px_22px_-10px] shadow-primary/80'
+                    : locked
+                      ? 'border-white/[0.06] bg-surface-raised/45 text-muted-foreground hover:border-gold/35 hover:text-foreground'
+                      : 'border-white/[0.08] bg-surface-raised text-foreground hover:border-primary/40',
                 )}
               >
-                <span
-                  className={cn(
-                    'grid h-12 w-12 shrink-0 place-items-center rounded-xl border font-display text-[22px] leading-none',
-                    isCurrent
-                      ? 'border-primary/40 bg-primary/15 text-primary'
-                      : 'border-white/[0.07] bg-black/25 text-white/85',
-                  )}
-                >
-                  {String(number).padStart(2, '0')}
+                <span className="text-[12px] font-bold leading-none tracking-wide">
+                  EP {number}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13.5px] font-semibold text-foreground">
-                    Episode {number}
-                  </span>
-                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-                    {isCurrent && (
-                      <span className="rounded-full bg-primary px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-primary-foreground">
-                        Playing
-                      </span>
-                    )}
-                    {number === 1 && !vip && (
-                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-foreground">
-                        Free
-                      </span>
-                    )}
-                    {locked && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-gold/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-gold">
-                        <Crown className="size-2.5" aria-hidden="true" />
-                        VIP
-                      </span>
-                    )}
-                  </span>
-                </span>
-                <span
-                  className={cn(
-                    'grid size-9 shrink-0 place-items-center rounded-full',
-                    locked ? 'bg-gold/10 text-gold' : 'bg-primary text-primary-foreground',
-                  )}
-                  aria-hidden="true"
-                >
-                  {locked ? <Crown className="size-4" /> : <Play className="size-4 fill-current" />}
-                </span>
+                {locked && (
+                  <Crown
+                    className="absolute right-1.5 top-1.5 size-3 text-gold"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             </li>
           )
