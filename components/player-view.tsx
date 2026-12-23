@@ -1,0 +1,739 @@
+'use client'
+
+import {
+  ArrowLeft,
+  Bookmark,
+  Crown,
+  Heart,
+  ListVideo,
+  Loader2,
+  Play,
+  RotateCw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { EpisodeSheet } from '@/components/episode-sheet'
+import { useViewer } from '@/components/viewer-context'
+import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
+import { useHls } from '@/lib/use-hls'
+import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
+import { cn } from '@/lib/utils'
+
+const SPEEDS = [1, 1.25, 1.5, 2]
+
+type PlayerViewProps = {
+  drama: Drama
+  initialEpisode: number
+  initialSeconds: number
+  onExit: () => void
+  onNextDrama: () => void
+}
+
+function speedLabel(speed: number): string {
+  if (speed === 1) return '1.0X'
+  if (speed === 2) return '2.0X'
+  return `${speed}X`
+}
+
+function RailButton({
+  label,
+  onClick,
+  active,
+  pressed,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  active?: boolean
+  pressed?: boolean
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={pressed}
+      className="flex flex-col items-center gap-1 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+    >
+      <span
+        className={cn(
+          'grid size-10 place-items-center rounded-full border backdrop-blur-md transition active:scale-95',
+          active
+            ? 'border-primary/50 bg-primary text-primary-foreground'
+            : 'border-white/15 bg-black/45 text-white hover:bg-black/65',
+        )}
+      >
+        {children}
+      </span>
+      <span className="text-[10px] font-semibold leading-none text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
+        {label}
+      </span>
+    </button>
+  )
+}
+
+function ControlPill({
+  onClick,
+  active,
+  label,
+  children,
+}: {
+  onClick: () => void
+  active?: boolean
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={active}
+      className={cn(
+        'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-semibold backdrop-blur-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
+        active
+          ? 'border-white/50 bg-white/15 text-white'
+          : 'border-white/10 bg-black/45 text-white/70 hover:text-white',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function PlayerView({
+  drama,
+  initialEpisode,
+  initialSeconds,
+  onExit,
+  onNextDrama,
+}: PlayerViewProps) {
+  const { state, runAction, notify, openVip } = useViewer()
+  const vip = state.profile.vip
+  const total = drama.episodeCount
+  const pref = preferenceOf(state, drama.id)
+
+  const [episode, setEpisode] = useState(() => Math.min(Math.max(initialEpisode, 1), total))
+  const [token, setToken] = useState(0)
+  const [currentTime, setCurrentTime] = useState(() => Math.max(0, initialSeconds))
+  const [duration, setDuration] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [buffering, setBuffering] = useState(true)
+  const [ended, setEnded] = useState(false)
+  const [muted, setMuted] = useState(!state.profile.soundOn)
+  const [audioBlocked, setAudioBlocked] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const [episodesOpen, setEpisodesOpen] = useState(false)
+  const [videoError, setVideoError] = useState(false)
+
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const pendingStartRef = useRef(Math.max(0, initialSeconds))
+  const timeRef = useRef(Math.max(0, initialSeconds))
+  const episodeRef = useRef(Math.min(Math.max(initialEpisode, 1), total))
+  const durationRef = useRef(0)
+  const lastSavedAtRef = useRef(0)
+  const wheelLockRef = useRef(0)
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null)
+  const hasPlayedRef = useRef(false)
+  const endedRef = useRef(false)
+  const speedRef = useRef(1)
+  const mutedRef = useRef(!state.profile.soundOn)
+  const vipRef = useRef(vip)
+  const onExitRef = useRef(onExit)
+  const onNextDramaRef = useRef(onNextDrama)
+  const episodesOpenRef = useRef(false)
+
+  vipRef.current = vip
+  onExitRef.current = onExit
+  onNextDramaRef.current = onNextDrama
+  mutedRef.current = muted
+  episodesOpenRef.current = episodesOpen
+
+  useHls(videoRef, `/api/hls/${drama.id}/${episode}`, {
+    version: token,
+    onError: () => {
+      setVideoError(true)
+      setBuffering(false)
+      setPlaying(false)
+    },
+  })
+
+  const reportProgress = useCallback(
+    (ep: number, seconds: number) => {
+      if (!Number.isFinite(seconds) || seconds <= 0.3) return
+      const safeSeconds = Math.min(Math.max(seconds, 0), MAX_PROGRESS_SECONDS)
+      void runAction(
+        { type: 'drama/progress', dramaId: drama.id, episode: ep, seconds: safeSeconds },
+        (current) =>
+          patchPreference(current, drama.id, {
+            progressEpisode: ep,
+            progressSeconds: safeSeconds,
+          }),
+        { silent: true },
+      )
+    },
+    [drama.id, runAction],
+  )
+
+  const attemptPlayback = useCallback(async (video: HTMLVideoElement, preferSound: boolean) => {
+    video.muted = !preferSound
+    try {
+      await video.play()
+      setMuted(!preferSound)
+      setAudioBlocked(false)
+      return true
+    } catch {
+      if (preferSound) {
+        video.muted = true
+        try {
+          await video.play()
+          setMuted(true)
+          setAudioBlocked(true)
+          return true
+        } catch {
+          setPlaying(false)
+          return false
+        }
+      }
+      setPlaying(false)
+      return false
+    }
+  }, [])
+
+  const goToEpisode = useCallback(
+    (target: number): boolean => {
+      const next = Math.min(Math.max(target, 1), total)
+      if (next > 1 && !vipRef.current) {
+        notify('VIP unlocks every episode. The preview is free.', 'info')
+        openVip()
+        return false
+      }
+
+      if (timeRef.current > 0.5 && !endedRef.current) {
+        reportProgress(episodeRef.current, timeRef.current)
+      }
+
+      pendingStartRef.current = 0
+      lastSavedAtRef.current = 0
+      timeRef.current = 0
+      durationRef.current = 0
+      setDuration(0)
+      setCurrentTime(0)
+      setEnded(false)
+      endedRef.current = false
+      setVideoError(false)
+      setBuffering(true)
+      setPlaying(false)
+      setEpisode(next)
+      episodeRef.current = next
+      setToken((value) => value + 1)
+      return true
+    },
+    [notify, openVip, reportProgress, total],
+  )
+
+  const goNext = useCallback(() => {
+    if (episodeRef.current >= total) {
+      if (timeRef.current > 0.5 && !endedRef.current) {
+        reportProgress(episodeRef.current, timeRef.current)
+      }
+      onNextDramaRef.current()
+      return
+    }
+    goToEpisode(episodeRef.current + 1)
+  }, [goToEpisode, reportProgress, total])
+
+  const goPrevious = useCallback(() => {
+    if (episodeRef.current > 1) {
+      goToEpisode(episodeRef.current - 1)
+    } else {
+      notify('You are on the first episode.', 'info')
+    }
+  }, [goToEpisode, notify])
+
+  const handleExit = useCallback(() => {
+    if (!endedRef.current && timeRef.current > 0.5) {
+      reportProgress(episodeRef.current, timeRef.current)
+    }
+    hasPlayedRef.current = false
+    onExitRef.current()
+  }, [reportProgress])
+
+  useEffect(() => {
+    return () => {
+      if (hasPlayedRef.current && !endedRef.current && timeRef.current > 0.5) {
+        reportProgress(episodeRef.current, timeRef.current)
+      }
+    }
+  }, [reportProgress])
+
+  useEffect(() => {
+    if (!ended) return
+    if (episode >= total) {
+      const timer = window.setTimeout(() => onNextDramaRef.current(), 900)
+      return () => window.clearTimeout(timer)
+    }
+    if (vip) {
+      const timer = window.setTimeout(() => {
+        goToEpisode(episode + 1)
+      }, 550)
+      return () => window.clearTimeout(timer)
+    }
+  }, [ended, episode, goToEpisode, total, vip])
+
+  function handleLoadedMetadata() {
+    const video = videoRef.current
+    if (!video) return
+    const realDuration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0
+    durationRef.current = realDuration
+    setDuration(realDuration)
+
+    const pending = pendingStartRef.current
+    const start = realDuration > 0 && pending > 0.3 && pending < realDuration - 0.4 ? pending : 0
+    try {
+      if (start > 0) video.currentTime = start
+    } catch {
+      // Seeking before the buffer is ready is non-fatal; playback starts from the beginning.
+    }
+    timeRef.current = start
+    setCurrentTime(start)
+    lastSavedAtRef.current = start
+    video.playbackRate = speedRef.current
+    void attemptPlayback(video, !mutedRef.current)
+  }
+
+  function handleTimeUpdate() {
+    const video = videoRef.current
+    if (!video) return
+    const time = video.currentTime
+    hasPlayedRef.current = true
+    timeRef.current = time
+    setCurrentTime(time)
+    if (!endedRef.current && time > 0.4 && Math.abs(time - lastSavedAtRef.current) >= 2.5) {
+      lastSavedAtRef.current = time
+      reportProgress(episodeRef.current, time)
+    }
+  }
+
+  function handleEnded() {
+    const video = videoRef.current
+    const finalTime = video?.currentTime || durationRef.current
+    endedRef.current = true
+    timeRef.current = finalTime
+    lastSavedAtRef.current = finalTime
+    setCurrentTime(finalTime)
+    setEnded(true)
+    setPlaying(false)
+    setBuffering(false)
+    reportProgress(episodeRef.current, finalTime)
+  }
+
+  function togglePlay() {
+    const video = videoRef.current
+    if (!video || ended || videoError) return
+    if (video.paused) {
+      void attemptPlayback(video, !mutedRef.current)
+    } else {
+      video.pause()
+    }
+  }
+
+  function toggleSound() {
+    const video = videoRef.current
+    const nextMuted = !muted
+    setMuted(nextMuted)
+    setAudioBlocked(false)
+    mutedRef.current = nextMuted
+    if (video) {
+      video.muted = nextMuted
+      if (!nextMuted && video.paused && !ended && !videoError) {
+        void attemptPlayback(video, true)
+      }
+    }
+    void runAction(
+      { type: 'settings/update', key: 'soundOn', value: !nextMuted },
+      (current) => ({
+        ...current,
+        profile: { ...current.profile, soundOn: !nextMuted },
+      }),
+      { silent: true },
+    )
+  }
+
+  function cycleSpeed() {
+    const index = SPEEDS.indexOf(speed)
+    const next = SPEEDS[(index + 1) % SPEEDS.length]
+    setSpeed(next)
+    speedRef.current = next
+    if (videoRef.current) videoRef.current.playbackRate = next
+  }
+
+  function seek(value: number) {
+    const video = videoRef.current
+    const next = Math.min(Math.max(value, 0), durationRef.current)
+    timeRef.current = next
+    lastSavedAtRef.current = next
+    setCurrentTime(next)
+    if (next < durationRef.current - 0.35 && endedRef.current) {
+      endedRef.current = false
+      setEnded(false)
+    }
+    if (video) {
+      try {
+        video.currentTime = next
+      } catch {
+        // Ignore transient seek errors while the stream buffers.
+      }
+    }
+    reportProgress(episodeRef.current, next)
+  }
+
+  function retryVideo() {
+    pendingStartRef.current = timeRef.current
+    setVideoError(false)
+    setBuffering(true)
+    setPlaying(false)
+    setToken((value) => value + 1)
+  }
+
+  function playFromSheet(number: number) {
+    const started = goToEpisode(number)
+    if (started) setEpisodesOpen(false)
+  }
+
+  function lockFromSheet() {
+    setEpisodesOpen(false)
+    openVip()
+  }
+
+  function toggleLike() {
+    const next = !pref.liked
+    void runAction(
+      { type: 'drama/like', dramaId: drama.id, value: next },
+      (current) => patchPreference(current, drama.id, { liked: next }),
+    )
+  }
+
+  async function toggleSave() {
+    const next = !pref.saved
+    const ok = await runAction(
+      { type: 'drama/save', dramaId: drama.id, value: next },
+      (current) => patchPreference(current, drama.id, { saved: next }),
+    )
+    if (ok) notify(next ? 'Added to My List' : 'Removed from My List', 'success')
+  }
+
+  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
+    if (episodesOpen) return
+    if (Math.abs(event.deltaY) < 20) return
+    const now = Date.now()
+    if (now - wheelLockRef.current < 800) return
+    wheelLockRef.current = now
+    if (event.deltaY > 0) goNext()
+    else goPrevious()
+  }
+
+  function handleTouchStart(event: React.TouchEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement
+    if (target.closest('[role="dialog"]') || target.closest('input[type="range"]')) {
+      touchStartRef.current = null
+      return
+    }
+    if (event.touches.length !== 1) {
+      touchStartRef.current = null
+      return
+    }
+    const touch = event.touches[0]
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY }
+  }
+
+  function handleTouchEnd(event: React.TouchEvent<HTMLDivElement>) {
+    const start = touchStartRef.current
+    touchStartRef.current = null
+    if (!start || episodesOpen) return
+    const touch = event.changedTouches[0]
+    if (!touch) return
+    const deltaX = touch.clientX - start.x
+    const deltaY = touch.clientY - start.y
+    if (Math.abs(deltaY) < 60 || Math.abs(deltaY) < Math.abs(deltaX) * 1.4) return
+    if (deltaY < 0) goNext()
+    else goPrevious()
+  }
+
+  const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+  const showPaywall = ended && episode < total && !vip
+  const showNextStory = ended && episode >= total && vip
+  const remaining = Math.max(0, duration - currentTime)
+
+  return (
+    <div
+      className="relative h-full w-full overflow-hidden bg-black"
+      onWheel={handleWheel}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
+      <video
+        key={token}
+        ref={videoRef}
+        poster={drama.poster}
+        playsInline
+        preload="auto"
+        muted={muted}
+        onLoadedMetadata={handleLoadedMetadata}
+        onTimeUpdate={handleTimeUpdate}
+        onEnded={handleEnded}
+        onWaiting={() => setBuffering(true)}
+        onPlaying={() => {
+          setBuffering(false)
+          setPlaying(true)
+          setVideoError(false)
+        }}
+        onCanPlay={() => setBuffering(false)}
+        onPause={() => {
+          if (endedRef.current) return
+          setPlaying(false)
+          if (hasPlayedRef.current && timeRef.current > 0.5) {
+            reportProgress(episodeRef.current, timeRef.current)
+          }
+        }}
+        onError={() => {
+          setVideoError(true)
+          setBuffering(false)
+          setPlaying(false)
+        }}
+        className="absolute inset-0 size-full object-cover"
+      />
+
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[3] h-36 bg-gradient-to-b from-black/85 via-black/35 to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[3] h-64 bg-gradient-to-t from-black via-black/70 to-transparent"
+      />
+
+      {!ended && !videoError && (
+        <button
+          type="button"
+          onClick={togglePlay}
+          aria-label={playing ? 'Pause episode' : 'Play episode'}
+          className="absolute inset-0 z-[5] cursor-default focus-visible:outline-none"
+        />
+      )}
+
+      {buffering && !videoError && !ended && (
+        <span className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid -translate-x-1/2 -translate-y-1/2 place-items-center text-white">
+          <Loader2 className="size-8 animate-spin" aria-hidden="true" />
+        </span>
+      )}
+
+      {!playing && !buffering && !ended && !videoError && (
+        <span className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md">
+          <Play className="ml-1 size-7 fill-current" aria-hidden="true" />
+        </span>
+      )}
+
+      {audioBlocked && !ended && !videoError && (
+        <button
+          type="button"
+          onClick={toggleSound}
+          className="absolute left-1/2 top-[74px] z-20 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[12px] font-bold text-primary-foreground shadow-lg transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <Volume2 className="size-4" aria-hidden="true" />
+          Tap for sound
+        </button>
+      )}
+
+      <div className="absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/75 to-transparent px-4 pb-10 pt-4">
+        <button
+          type="button"
+          onClick={handleExit}
+          aria-label="Back to For You"
+          className="grid size-10 shrink-0 place-items-center rounded-full border border-white/15 bg-black/40 text-white backdrop-blur-md transition hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <ArrowLeft className="size-5" aria-hidden="true" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/65">
+            Episode {episode} / {total}
+          </p>
+          <p className="truncate text-[14px] font-semibold text-white">{drama.title}</p>
+        </div>
+        {!vip && (
+          <button
+            type="button"
+            onClick={openVip}
+            aria-label="Open VIP preview"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-gold/30 bg-black/45 px-3 text-gold backdrop-blur-md transition hover:bg-gold/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+          >
+            <Crown className="size-3.5 fill-current" aria-hidden="true" />
+            <span className="text-[11px] font-bold tracking-wide">VIP</span>
+          </button>
+        )}
+      </div>
+
+      <div className="absolute bottom-[calc(136px+env(safe-area-inset-bottom))] right-3 z-20 flex flex-col items-center gap-4">
+        <RailButton
+          label={pref.liked ? 'Liked' : 'Like'}
+          onClick={toggleLike}
+          active={pref.liked}
+          pressed={pref.liked}
+        >
+          <Heart className={cn('size-5', pref.liked && 'fill-current')} aria-hidden="true" />
+        </RailButton>
+        <RailButton label="Episodes" onClick={() => setEpisodesOpen(true)}>
+          <ListVideo className="size-5" aria-hidden="true" />
+        </RailButton>
+        <RailButton
+          label={pref.saved ? 'Saved' : 'Save'}
+          onClick={toggleSave}
+          active={pref.saved}
+          pressed={pref.saved}
+        >
+          <Bookmark className={cn('size-5', pref.saved && 'fill-current')} aria-hidden="true" />
+        </RailButton>
+      </div>
+
+      <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-6">
+        <input
+          type="range"
+          min={0}
+          max={Math.max(duration, 1)}
+          step={0.05}
+          value={Math.min(currentTime, Math.max(duration, 1))}
+          onChange={(event) => seek(Number(event.target.value))}
+          aria-label="Seek within episode"
+          aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
+          className="h-1 w-full cursor-pointer appearance-none rounded-full outline-none [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-md focus-visible:ring-2 focus-visible:ring-white/70 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white"
+          style={{
+            background: `linear-gradient(to right, var(--primary) ${progressPercent}%, rgba(255,255,255,0.28) ${progressPercent}%)`,
+          }}
+        />
+        <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium tabular-nums text-white/65">
+          <span>{formatTime(currentTime)}</span>
+          <span>-{formatTime(remaining)}</span>
+        </div>
+
+        <div className="mt-3 flex items-center justify-center gap-1.5">
+          <ControlPill
+            onClick={toggleSound}
+            active={!muted}
+            label={muted ? 'Unmute episode' : 'Mute episode'}
+          >
+            {muted ? (
+              <VolumeX className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Volume2 className="size-3.5" aria-hidden="true" />
+            )}
+            {muted ? 'Muted' : 'Sound'}
+          </ControlPill>
+          <ControlPill onClick={cycleSpeed} label={`Playback speed ${speedLabel(speed)}`}>
+            {speedLabel(speed)}
+          </ControlPill>
+        </div>
+      </div>
+
+      {videoError && (
+        <div className="absolute inset-0 z-30 flex flex-col bg-black/85 px-6 pb-8 pt-4 backdrop-blur-md">
+          <button
+            type="button"
+            onClick={handleExit}
+            aria-label="Back to For You"
+            className="grid size-10 place-items-center self-start rounded-full border border-white/15 bg-white/5 text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <ArrowLeft className="size-5" aria-hidden="true" />
+          </button>
+          <div className="flex flex-1 flex-col items-center justify-center text-center">
+            <span className="grid size-16 place-items-center rounded-2xl border border-white/10 bg-white/5 text-white/80">
+              <RotateCw className="size-7" aria-hidden="true" />
+            </span>
+            <h2 className="mt-4 font-display text-3xl uppercase tracking-wide text-white">
+              Scene interrupted
+            </h2>
+            <p className="mt-2 max-w-[270px] text-sm leading-relaxed text-white/65">
+              This episode could not load. Check your connection and try again.
+            </p>
+            <button
+              type="button"
+              onClick={retryVideo}
+              className="mt-5 inline-flex h-12 items-center gap-2 rounded-2xl bg-white px-6 text-sm font-bold text-black transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <RotateCw className="size-4" aria-hidden="true" />
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showPaywall && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Unlock episode ${episode + 1} with VIP`}
+          className="absolute inset-0 z-30 flex flex-col bg-black/85 px-5 pb-8 pt-4 backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={handleExit}
+            aria-label="Back to For You"
+            className="grid size-10 place-items-center self-start rounded-full border border-white/15 bg-white/5 text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <ArrowLeft className="size-5" aria-hidden="true" />
+          </button>
+          <div className="flex flex-1 flex-col items-center justify-center text-center">
+            <span className="grid size-16 place-items-center rounded-2xl border border-gold/30 bg-gold/10 text-gold">
+              <Crown className="size-8" aria-hidden="true" />
+            </span>
+            <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-gold">
+              VIP preview
+            </p>
+            <h2 className="mt-2 text-balance font-display text-[34px] uppercase leading-[0.98] tracking-wide text-white">
+              Episode {episode + 1} is waiting
+            </h2>
+            <p className="mt-3 max-w-[285px] text-pretty text-[13.5px] leading-relaxed text-white/70">
+              Unlock all {total} episodes of {drama.title} with VIP. It’s free during preview — no
+              card needed.
+            </p>
+            <button
+              type="button"
+              onClick={openVip}
+              className="mt-6 flex h-13 w-full max-w-[310px] items-center justify-center gap-2 rounded-2xl bg-gold text-[15px] font-bold text-gold-foreground shadow-[0_12px_30px_-12px] shadow-gold/70 transition hover:bg-gold/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <Crown className="size-4" aria-hidden="true" />
+              Unlock VIP preview — free
+            </button>
+            <button
+              type="button"
+              onClick={() => goToEpisode(1)}
+              className="mt-2 h-11 rounded-xl px-4 text-[13px] font-semibold text-white/70 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              Replay episode 1
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showNextStory && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md">
+          <Loader2 className="size-7 animate-spin text-primary" aria-hidden="true" />
+          <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/75">
+            Next story
+          </p>
+          <p className="mt-1 font-display text-3xl uppercase tracking-wide text-white">Coming up</p>
+        </div>
+      )}
+
+      <EpisodeSheet
+        drama={drama}
+        open={episodesOpen}
+        onClose={() => setEpisodesOpen(false)}
+        onPlay={playFromSheet}
+        onLocked={lockFromSheet}
+        currentEpisode={episode}
+      />
+    </div>
+  )
+}

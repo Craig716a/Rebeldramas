@@ -1,0 +1,231 @@
+'use client'
+
+import { AlertCircle, CheckCircle2, Info, Loader2, RotateCw } from 'lucide-react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import useSWR from 'swr'
+import { BottomNav, type Tab } from '@/components/bottom-nav'
+import { ForYouView } from '@/components/for-you-view'
+import { HomeView } from '@/components/home-view'
+import { MyListView } from '@/components/my-list-view'
+import { ProfileView } from '@/components/profile-view'
+import { RewardsView } from '@/components/rewards-view'
+import { VipSheet } from '@/components/vip-sheet'
+import {
+  ViewerProvider,
+  type Notify,
+  type OptimisticUpdater,
+  type ViewerContextValue,
+} from '@/components/viewer-context'
+import type { ViewerAction, ViewerState } from '@/lib/types'
+import { cn } from '@/lib/utils'
+
+type Payload = { state: ViewerState }
+
+type Toast = { id: number; message: string; tone: 'info' | 'success' | 'error' }
+
+async function fetcher(url: string): Promise<Payload> {
+  const response = await fetch(url, { cache: 'no-store' })
+  const json = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(json.error ?? 'Could not start your session.')
+  return json as Payload
+}
+
+export function AppShell({ initialState }: { initialState: ViewerState | null }) {
+  const { data, error, mutate } = useSWR<Payload>('/api/state', fetcher, {
+    fallbackData: initialState ? { state: initialState } : undefined,
+    revalidateIfStale: false,
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  })
+
+  const [tab, setTab] = useState<Tab>('home')
+  const [feedImmersive, setFeedImmersive] = useState(false)
+  const [vipOpen, setVipOpen] = useState(false)
+  const [launchRequest, setLaunchRequest] = useState<{
+    dramaId: string
+    episode?: number
+    id: number
+  } | null>(null)
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const toastCounter = useRef(0)
+  const queueRef = useRef<Promise<void>>(Promise.resolve())
+  const dataRef = useRef<Payload | undefined>(data)
+  dataRef.current = data
+  const state = data?.state
+
+  const notify = useCallback<Notify>((message, tone = 'info') => {
+    const id = ++toastCounter.current
+    setToasts((previous) => [...previous.slice(-2), { id, message, tone }])
+    window.setTimeout(() => {
+      setToasts((previous) => previous.filter((toast) => toast.id !== id))
+    }, 3200)
+  }, [])
+
+  const runAction = useCallback(
+    (action: ViewerAction, optimistic?: OptimisticUpdater, options?: { silent?: boolean }) => {
+      const run = queueRef.current.then(async () => {
+        try {
+          await mutate(
+            async (current) => {
+              const response = await fetch('/api/state', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(action),
+              })
+              const json = await response.json().catch(() => ({}))
+              if (!response.ok) throw new Error(json.error ?? 'Something went wrong. Please try again.')
+              return { state: json.state as ViewerState }
+            },
+            {
+              optimisticData: optimistic
+                ? (currentData) => {
+                    const base = currentData ?? dataRef.current
+                    if (!base) return currentData as Payload
+                    return { state: optimistic(base.state) }
+                  }
+                : undefined,
+              rollbackOnError: true,
+              populateCache: true,
+              revalidate: false,
+            },
+          )
+          return true
+        } catch (actionError) {
+          if (!options?.silent) {
+            notify(
+              actionError instanceof Error ? actionError.message : 'Something went wrong. Please try again.',
+              'error',
+            )
+          }
+          return false
+        }
+      })
+      queueRef.current = run.then(
+        () => undefined,
+        () => undefined,
+      )
+      return run
+    },
+    [mutate, notify],
+  )
+
+  const navigate = useCallback((next: Tab) => {
+    setTab(next)
+    if (next !== 'forYou') setFeedImmersive(false)
+  }, [])
+
+  const openVip = useCallback(() => setVipOpen(true), [])
+
+  const launchDrama = useCallback((dramaId: string, episode?: number) => {
+    setLaunchRequest({ dramaId, episode, id: Date.now() })
+    setTab('forYou')
+    setFeedImmersive(false)
+  }, [])
+
+  const contextValue = useMemo<ViewerContextValue | null>(() => {
+    if (!state) return null
+    return {
+      state,
+      tab,
+      navigate,
+      runAction,
+      notify,
+      openVip,
+      launchDrama,
+    }
+  }, [state, tab, navigate, runAction, notify, openVip, launchDrama])
+
+  if (!contextValue) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-6">
+        <div className="flex w-full max-w-[360px] flex-col items-center text-center">
+          {error ? (
+            <>
+              <span className="grid size-14 place-items-center rounded-2xl border border-white/10 bg-surface">
+                <AlertCircle className="size-6 text-primary" aria-hidden="true" />
+              </span>
+              <h1 className="mt-5 font-display text-3xl tracking-wide text-foreground">SESSION PAUSED</h1>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                We could not reach your viewing profile. Check your connection and try again.
+              </p>
+              <button
+                type="button"
+                onClick={() => mutate()}
+                className="mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <RotateCw className="size-4" aria-hidden="true" />
+                Try again
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="grid size-14 place-items-center rounded-2xl bg-primary font-display text-3xl text-primary-foreground">
+                R
+              </span>
+              <p className="mt-4 font-display text-2xl tracking-[0.2em] text-foreground">REELORA</p>
+              <Loader2 className="mt-5 size-5 animate-spin text-primary" aria-hidden="true" />
+              <span className="sr-only">Loading your experience</span>
+            </>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  const hideNav = tab === 'forYou' && feedImmersive
+
+  return (
+    <div className="flex min-h-dvh justify-center bg-background">
+      <ViewerProvider value={contextValue}>
+        <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-background shadow-[0_0_80px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.06]">
+          <main className="relative min-h-0 flex-1 overflow-hidden">
+            {tab === 'home' && <HomeView />}
+            {tab === 'forYou' && (
+              <ForYouView
+                onImmersiveChange={setFeedImmersive}
+                launchRequest={launchRequest}
+                onLaunchHandled={() => setLaunchRequest(null)}
+              />
+            )}
+            {tab === 'rewards' && <RewardsView />}
+            {tab === 'myList' && <MyListView />}
+            {tab === 'profile' && <ProfileView />}
+          </main>
+
+          {!hideNav && <BottomNav tab={tab} onChange={navigate} />}
+
+          <VipSheet open={vipOpen} onClose={() => setVipOpen(false)} />
+
+          <div
+            aria-live="polite"
+            aria-atomic="true"
+            className="pointer-events-none absolute inset-x-0 top-3 z-[70] flex flex-col items-center gap-2 px-4"
+          >
+            {toasts.map((toast) => (
+              <div
+                key={toast.id}
+                className={cn(
+                  'animate-reel-toast flex max-w-full items-center gap-2 rounded-full border px-4 py-2.5 text-[13px] font-medium shadow-2xl backdrop-blur-xl',
+                  toast.tone === 'error'
+                    ? 'border-destructive/40 bg-[#2a1012]/95 text-[#ffdada]'
+                    : toast.tone === 'success'
+                      ? 'border-gold/30 bg-surface-raised/95 text-gold'
+                      : 'border-white/10 bg-surface-raised/95 text-foreground',
+                )}
+              >
+                {toast.tone === 'error' ? (
+                  <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                ) : toast.tone === 'success' ? (
+                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Info className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                )}
+                <span>{toast.message}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </ViewerProvider>
+    </div>
+  )
+}
