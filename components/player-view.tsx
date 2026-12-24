@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
+import { showEpisodeInterstitial } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
 import { useHls } from '@/lib/use-hls'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
@@ -125,6 +126,7 @@ export function PlayerView({
   const [speed, setSpeed] = useState(1)
   const [episodesOpen, setEpisodesOpen] = useState(false)
   const [videoError, setVideoError] = useState(false)
+  const [adShowing, setAdShowing] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const pendingStartRef = useRef(Math.max(0, initialSeconds))
@@ -266,10 +268,20 @@ export function PlayerView({
       const timer = window.setTimeout(() => onNextDramaRef.current(), 900)
       return () => window.clearTimeout(timer)
     }
+    let cancelled = false
     const timer = window.setTimeout(() => {
-      goToEpisode(episode + 1)
+      void showEpisodeInterstitial(() => {
+        if (!cancelled) setAdShowing(true)
+      }).then(() => {
+        if (cancelled) return
+        setAdShowing(false)
+        goToEpisode(episode + 1)
+      })
     }, 550)
-    return () => window.clearTimeout(timer)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
   }, [ended, episode, goToEpisode, total])
 
   function handleLoadedMetadata() {
@@ -648,6 +660,24 @@ export function PlayerView({
               Try again
             </button>
           </div>
+        </div>
+      )}
+
+      {adShowing && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-black px-8 text-center"
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/55">
+            Advertisement
+          </span>
+          <p className="mt-2 font-display text-3xl uppercase tracking-wide text-white">
+            Ad break
+          </p>
+          <p className="mt-3 max-w-[260px] text-sm leading-relaxed text-white/60">
+            Episode {episode + 1} starts automatically once the ad closes.
+          </p>
         </div>
       )}
 
