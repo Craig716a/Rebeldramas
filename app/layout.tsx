@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     title: 'Rebel Dramas',
   },
   other: {
-    'tiktok-developers-site-verification': 'LYvqs0GIhvgtyN08VGEjbhS9D04j4XCE',
+    'tiktok-developers-site-verification': 'IAPCS6e5Q1txFEfHkMRCqPT65uEu1PBX',
   },
 }
 
