@@ -12,9 +12,20 @@ const SECRET = crypto
 export const UPSTREAM_HEADERS = {
   'User-Agent': UPSTREAM_USER_AGENT,
   Referer: `${ORIGIN}/`,
-  Origin: ORIGIN,
   Accept: '*/*',
   'Accept-Language': 'en-US,en;q=0.9',
+}
+
+// Mirrors that list protocol-less paths are served through DramaBee's own origin.
+export function absoluteUpstreamUrl(url: string): string {
+  if (url.startsWith('//')) return `https:${url}`
+  if (url.startsWith('/')) return `${ORIGIN}${url}`
+  if (/^https?:\/\//i.test(url)) return url
+  try {
+    return new URL(url, `${ORIGIN}/`).toString()
+  } catch {
+    return url
+  }
 }
 
 function signature(encoded: string): string {

@@ -1,9 +1,40 @@
 import { NextResponse } from 'next/server'
 import { ensureEpisodes } from '@/lib/catalog'
 import { DRAMA_ID_PATTERN } from '@/lib/dramas'
-import { UPSTREAM_HEADERS, rewritePlaylist } from '@/lib/hls'
+import { absoluteUpstreamUrl, UPSTREAM_HEADERS, rewritePlaylist } from '@/lib/hls'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
+type PlaylistResult =
+  | { ok: true; body: string }
+  | { ok: false; status: 404 | 502 }
+
+async function loadPlaylist(
+  dramaId: string,
+  episode: number,
+  refresh: boolean,
+): Promise<PlaylistResult> {
+  const episodes = await ensureEpisodes(dramaId, refresh)
+  const target = episodes?.find((item) => item.number === episode)
+  if (!target) return { ok: false, status: 404 }
+
+  const playlistUrl = absoluteUpstreamUrl(target.url)
+  const upstream = await fetch(playlistUrl, {
+    headers: UPSTREAM_HEADERS,
+    signal: AbortSignal.timeout(15000),
+    cache: 'no-store',
+  })
+  if (!upstream.ok) {
+    console.error('[v0] Playlist upstream rejected:', dramaId, episode, playlistUrl, upstream.status)
+    return { ok: false, status: 502 }
+  }
+
+  const text = await upstream.text()
+  if (!text.trimStart().startsWith('#EXTM3U')) return { ok: false, status: 502 }
+
+  return { ok: true, body: rewritePlaylist(text, playlistUrl) }
+}
 
 export async function GET(
   _request: Request,
@@ -17,27 +48,15 @@ export async function GET(
   }
 
   try {
-    const episodes = await ensureEpisodes(dramaId)
-    const target = episodes?.find((item) => item.number === episode)
-    if (!target) {
-      return NextResponse.json({ error: 'Episode unavailable.' }, { status: 404 })
+    let result = await loadPlaylist(dramaId, episode, false)
+    if (!result.ok && result.status === 502) {
+      result = await loadPlaylist(dramaId, episode, true)
+    }
+    if (!result.ok) {
+      return NextResponse.json({ error: 'Episode unavailable.' }, { status: result.status })
     }
 
-    const upstream = await fetch(target.url, {
-      headers: UPSTREAM_HEADERS,
-      signal: AbortSignal.timeout(15000),
-      cache: 'no-store',
-    })
-    if (!upstream.ok) {
-      return NextResponse.json({ error: 'Episode unavailable.' }, { status: 502 })
-    }
-
-    const text = await upstream.text()
-    if (!text.trimStart().startsWith('#EXTM3U')) {
-      return NextResponse.json({ error: 'Episode unavailable.' }, { status: 502 })
-    }
-
-    return new NextResponse(rewritePlaylist(text, target.url), {
+    return new NextResponse(result.body, {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',

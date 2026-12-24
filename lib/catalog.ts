@@ -249,6 +249,7 @@ function pickMirror(mirrors: Mirror[], episodeCount: number): { host: string; ur
 
 export async function ensureEpisodes(
   dramaId: string,
+  refresh = false,
 ): Promise<Array<{ number: number; host: string; url: string }> | null> {
   const [row] = await db
     .select({
@@ -267,7 +268,7 @@ export async function ensureEpisodes(
     .where(eq(dramaEpisodes.dramaId, dramaId))
     .orderBy(asc(dramaEpisodes.number))
 
-  if (cached.length >= row.episodeCount) return cached
+  if (!refresh && cached.length >= row.episodeCount) return cached
 
   const response = await fetchUpstream(`/api/eps/${row.sourceId}`, 'application/json')
   if (response?.ok) {

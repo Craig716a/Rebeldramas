@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { UPSTREAM_HEADERS, rewritePlaylist, verifyHlsToken } from '@/lib/hls'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 function sniffContentType(buffer: Buffer, upstreamType: string): string {
   const head = buffer.subarray(0, 16).toString('latin1')
