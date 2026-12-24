@@ -143,11 +143,20 @@ export function PlayerView({
   const onExitRef = useRef(onExit)
   const onNextDramaRef = useRef(onNextDrama)
   const episodesOpenRef = useRef(false)
+  const mountedRef = useRef(true)
+  const adGateRef = useRef(false)
 
   onExitRef.current = onExit
   onNextDramaRef.current = onNextDrama
   mutedRef.current = muted
   episodesOpenRef.current = episodesOpen
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useHls(videoRef, `/api/hls/${drama.id}/${episode}`, {
     version: token,
@@ -227,6 +236,24 @@ export function PlayerView({
     [reportProgress, total],
   )
 
+  const advanceWithAd = useCallback(
+    (next: number) => {
+      if (adGateRef.current) return
+      adGateRef.current = true
+      void showEpisodeInterstitial(() => {
+        if (!mountedRef.current) return
+        videoRef.current?.pause()
+        setAdShowing(true)
+      }).then(() => {
+        adGateRef.current = false
+        if (!mountedRef.current) return
+        setAdShowing(false)
+        goToEpisode(next)
+      })
+    },
+    [goToEpisode],
+  )
+
   const goNext = useCallback(() => {
     if (episodeRef.current >= total) {
       if (timeRef.current > 0.5 && !endedRef.current) {
@@ -235,8 +262,8 @@ export function PlayerView({
       onNextDramaRef.current()
       return
     }
-    goToEpisode(episodeRef.current + 1)
-  }, [goToEpisode, reportProgress, total])
+    advanceWithAd(episodeRef.current + 1)
+  }, [advanceWithAd, reportProgress, total])
 
   const goPrevious = useCallback(() => {
     if (episodeRef.current > 1) {
@@ -268,21 +295,11 @@ export function PlayerView({
       const timer = window.setTimeout(() => onNextDramaRef.current(), 900)
       return () => window.clearTimeout(timer)
     }
-    let cancelled = false
     const timer = window.setTimeout(() => {
-      void showEpisodeInterstitial(() => {
-        if (!cancelled) setAdShowing(true)
-      }).then(() => {
-        if (cancelled) return
-        setAdShowing(false)
-        goToEpisode(episode + 1)
-      })
+      advanceWithAd(episode + 1)
     }, 550)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [ended, episode, goToEpisode, total])
+    return () => window.clearTimeout(timer)
+  }, [advanceWithAd, ended, episode, total])
 
   function handleLoadedMetadata() {
     const video = videoRef.current
