@@ -21,6 +21,16 @@ export function websiteJsonLd(): JsonLdObject {
   }
 }
 
+export function organizationJsonLd(): JsonLdObject {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'Rebel Dramas',
+    url: 'https://rebeldramas.com',
+    logo: 'https://rebeldramas.com/logo.png',
+  }
+}
+
 export function breadcrumbJsonLd(items: Array<{ name: string; href?: string }>): JsonLdObject {
   return {
     '@context': 'https://schema.org',

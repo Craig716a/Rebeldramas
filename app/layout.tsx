@@ -43,9 +43,6 @@ export const metadata: Metadata = {
     title: DEFAULT_TITLE,
     description: DEFAULT_DESCRIPTION,
   },
-  icons: {
-    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
-  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',

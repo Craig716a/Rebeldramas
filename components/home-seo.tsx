@@ -6,7 +6,7 @@ import type { GenreSummary } from '@/lib/catalog'
 import type { Drama } from '@/lib/dramas'
 import { HOME_FAQ_ITEMS } from '@/lib/faq'
 import { genrePath } from '@/lib/genres'
-import { websiteJsonLd } from '@/lib/seo'
+import { organizationJsonLd, websiteJsonLd } from '@/lib/seo'
 
 const EXPLORE_LINKS = [
   { label: 'All genres', href: '/genres' },
@@ -45,6 +45,7 @@ export function HomeSeo({
       className="border-t border-white/[0.08] bg-background px-4 pb-12 pt-9"
     >
       <JsonLd data={websiteJsonLd()} />
+      <JsonLd data={organizationJsonLd()} />
 
       <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-primary">
         Short drama streaming

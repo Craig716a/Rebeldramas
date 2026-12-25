@@ -1,6 +1,7 @@
 'use client'
 
 import { AlertCircle, CheckCircle2, Info, Loader2, RotateCw } from 'lucide-react'
+import Image from 'next/image'
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import useSWR from 'swr'
 import { BottomNav, type Tab } from '@/components/bottom-nav'
@@ -229,9 +230,13 @@ export function AppShell({ initialState, initialPlay, initialFeed, homeSeo }: Ap
               </>
             ) : (
               <>
-                <span className="grid size-14 place-items-center rounded-2xl bg-primary font-display text-3xl text-primary-foreground">
-                  R
-                </span>
+                <Image
+                  src="/logo.png"
+                  alt="Rebel Dramas"
+                  width={56}
+                  height={56}
+                  className="size-14 rounded-2xl object-cover"
+                />
                 <p className="mt-4 font-display text-2xl tracking-[0.14em] text-foreground">
                   REBEL DRAMAS
                 </p>

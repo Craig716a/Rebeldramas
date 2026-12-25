@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { ImageResponse } from 'next/og'
 import type { NextRequest } from 'next/server'
 
@@ -13,7 +15,7 @@ function clamp(value: string | null, fallback: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }
 
-export function GET(request: NextRequest) {
+export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
   const title = clamp(params.get('title'), 'Watch Free Micro Dramas', 70)
   const subtitle = clamp(
@@ -21,6 +23,8 @@ export function GET(request: NextRequest) {
     'Short drama series & vertical microdramas',
     96,
   )
+  const logo = await readFile(path.join(process.cwd(), 'public', 'logo.png'))
+  const logoSrc = `data:image/png;base64,${logo.toString('base64')}`
 
   return new ImageResponse(
     (
@@ -38,31 +42,22 @@ export function GET(request: NextRequest) {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-          <div
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 16,
-              background: PRIMARY,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 46,
-              fontWeight: 800,
-              color: '#ffffff',
-            }}
-          >
-            R
-          </div>
+          <img
+            src={logoSrc}
+            width={64}
+            height={64}
+            alt=""
+            style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover' }}
+          />
           <div
             style={{
               fontSize: 32,
               fontWeight: 700,
-              letterSpacing: 4,
+              letterSpacing: 1,
               color: FOREGROUND,
             }}
           >
-            REBEL DRAMAS
+            Rebel Dramas
           </div>
         </div>
 

@@ -1,6 +1,8 @@
 'use client'
 
 import { Crown, Flame, Loader2, Search, SlidersHorizontal } from 'lucide-react'
+import Image from 'next/image'
+import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
 import { SearchOverlay } from '@/components/search-overlay'
@@ -43,14 +45,21 @@ export function HomeView({
     <div className="flex h-full flex-col bg-background">
       <header className="shrink-0 px-4 pt-3">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="grid size-7 place-items-center rounded-lg bg-primary font-display text-[19px] leading-none text-primary-foreground">
-              R
-            </span>
+          <Link
+            href="/"
+            className="flex items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Image
+              src="/logo.png"
+              alt="Rebel Dramas"
+              width={28}
+              height={28}
+              className="size-7 rounded-lg object-cover"
+            />
             <span className="font-display text-[18px] leading-none tracking-[0.06em] text-foreground">
               REBEL DRAMAS
             </span>
-          </div>
+          </Link>
           <button
             type="button"
             onClick={openVip}
