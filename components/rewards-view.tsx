@@ -12,10 +12,12 @@ import {
   Star,
   Video,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
+import { AdInterstitial } from '@/components/ad-interstitial'
 import { BadgeTag, PosterImage } from '@/components/drama-bits'
 import { useViewer } from '@/components/viewer-context'
+import { fetchEpisodeInterstitialAd, type VastAd } from '@/lib/ads'
 import type { Drama } from '@/lib/dramas'
 import { jsonFetcher, type CatalogResponse } from '@/lib/use-catalog'
 import { cn } from '@/lib/utils'
@@ -36,15 +38,23 @@ export function RewardsView() {
   const { state, runAction, notify, openVip, launchDrama } = useViewer()
   const { profile } = state
   const [busy, setBusy] = useState<ClaimKind | null>(null)
+  const [ad, setAd] = useState<VastAd | null>(null)
+  const pendingClaimRef = useRef<ClaimKind | null>(null)
+  const mountedRef = useRef(true)
   const { data: picksData } = useSWR<CatalogResponse>('/api/catalog?section=new&limit=3', jsonFetcher, {
     revalidateOnFocus: false,
   })
   const picks = picksData?.dramas ?? []
   const activeDay = ((Math.max(profile.streak, 1) - 1) % 7) + 1
 
-  async function claim(kind: ClaimKind) {
-    if (busy) return
-    setBusy(kind)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  async function grant(kind: ClaimKind) {
     const action =
       kind === 'bonus'
         ? ({ type: 'rewards/bonus' } as const)
@@ -55,8 +65,37 @@ export function RewardsView() {
     setBusy(null)
     if (!ok) return
     if (kind === 'bonus') notify('+10 coins from your bonus video', 'success')
-    if (kind === 'ad') notify('+10 coins · reward added instantly in preview', 'success')
+    if (kind === 'ad') notify('+10 coins from watching ads', 'success')
     if (kind === 'login') notify('+80 coins from your login reward', 'success')
+  }
+
+  async function claim(kind: ClaimKind) {
+    if (busy) return
+    setBusy(kind)
+    if (kind === 'login') {
+      void grant(kind)
+      return
+    }
+
+    const creative = await fetchEpisodeInterstitialAd()
+    if (!mountedRef.current) return
+    if (!creative) {
+      void grant(kind)
+      return
+    }
+    pendingClaimRef.current = kind
+    setAd(creative)
+  }
+
+  function finishAd() {
+    setAd(null)
+    const kind = pendingClaimRef.current
+    pendingClaimRef.current = null
+    if (kind) {
+      void grant(kind)
+    } else {
+      setBusy(null)
+    }
   }
 
   function openPick(drama: Drama) {
@@ -260,7 +299,7 @@ export function RewardsView() {
                 </h3>
                 <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-muted-foreground">
                   <Coins className="size-3 text-gold" aria-hidden="true" />
-                  +10 coins · instant in preview
+                  +10 coins · after each ad
                 </p>
               </div>
               <button
@@ -337,6 +376,8 @@ export function RewardsView() {
           </section>
         )}
       </div>
+
+      {ad && <AdInterstitial ad={ad} onClose={finishAd} />}
     </div>
   )
 }

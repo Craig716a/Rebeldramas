@@ -442,8 +442,9 @@ export function PlayerView({
   }
 
   function playFromSheet(number: number) {
-    const started = goToEpisode(number)
-    if (started) setEpisodesOpen(false)
+    setEpisodesOpen(false)
+    if (number === episodeRef.current) return
+    advanceWithAd(number)
   }
 
   function toggleLike() {
