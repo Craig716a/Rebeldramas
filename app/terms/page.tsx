@@ -1,9 +1,12 @@
 import type { Metadata } from 'next'
 import { LegalPage, type LegalSection } from '@/components/legal-page'
+import { INDEXABLE_ROBOTS } from '@/lib/site'
 
 export const metadata: Metadata = {
-  title: 'Terms of Service — Rebel Dramas',
-  description: 'The terms that apply when you watch and use Rebel Dramas.',
+  title: 'Terms of Service',
+  description: 'The rules for using Rebel Dramas, including accounts, rewards, ads, and content.',
+  alternates: { canonical: '/terms' },
+  robots: INDEXABLE_ROBOTS,
 }
 
 const SECTIONS: LegalSection[] = [

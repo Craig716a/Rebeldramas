@@ -1,7 +1,9 @@
-import { and, asc, eq, ilike, inArray, lte, or, sql } from 'drizzle-orm'
+import { cache } from 'react'
+import { and, asc, eq, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm'
 import { db } from './db'
 import { dramaEpisodes, dramas, dramaTropes, tropes } from './db/schema'
 import type { Drama } from './dramas'
+import { GENRES, type Genre } from './genres'
 
 const ORIGIN = 'https://dramabee.app'
 const USER_AGENT =
@@ -145,6 +147,147 @@ export async function listCatalog(params: ListParams): Promise<CatalogQueryResul
     limit,
     hasMore: (page + 1) * limit < count,
   }
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function genreWhere(genre: Genre) {
+  const terms = genre.titleTerms.map(escapeRegex).join('|')
+  const pattern = `\\m(${terms})(s|es|'s|’s)?\\M`
+  const titleMatch = sql`${dramas.title} ~* ${pattern}`
+  if (genre.tropeSlugs.length === 0) return titleMatch
+  const tropeMatch = inArray(
+    dramas.id,
+    db
+      .select({ id: dramaTropes.dramaId })
+      .from(dramaTropes)
+      .where(inArray(dramaTropes.tropeSlug, genre.tropeSlugs)),
+  )
+  return or(tropeMatch, titleMatch)
+}
+
+export async function listGenreDramas(
+  genre: Genre,
+  params: { page?: number; limit?: number } = {},
+): Promise<CatalogQueryResult> {
+  const page = Math.min(Math.max(Math.floor(params.page ?? 0), 0), 200)
+  const limit = Math.min(Math.max(Math.floor(params.limit ?? 36), 1), 60)
+  const where = genreWhere(genre)
+
+  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(dramas).where(where)
+  const rows = await db
+    .select()
+    .from(dramas)
+    .where(where)
+    .orderBy(asc(dramas.featuredRank))
+    .limit(limit)
+    .offset(page * limit)
+
+  const withTropes = await tropeNamesByDrama(rows.map((row) => row.id))
+  return {
+    dramas: rows.map((row) => toDrama(row, withTropes.get(row.id)?.[0])),
+    total: count,
+    page,
+    limit,
+    hasMore: (page + 1) * limit < count,
+  }
+}
+
+export async function countGenreDramas(genre: Genre): Promise<number> {
+  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(dramas).where(genreWhere(genre))
+  return count
+}
+
+export type GenreSummary = { genre: Genre; count: number }
+
+export async function listGenreSummaries(): Promise<GenreSummary[]> {
+  return Promise.all(
+    GENRES.map(async (genre) => {
+      try {
+        return { genre, count: await countGenreDramas(genre) }
+      } catch (error) {
+        console.error('[v0] Genre count failed:', genre.slug, error)
+        return { genre, count: 0 }
+      }
+    }),
+  )
+}
+
+export type DramaTrope = { slug: string; name: string }
+export type DramaPageData = { drama: Drama; tropes: DramaTrope[] }
+
+export const getDramaPageData = cache(async (id: string): Promise<DramaPageData | null> => {
+  const drama = await getDramaDetail(id)
+  if (!drama) return null
+
+  const tropeRows = await db
+    .select({ slug: dramaTropes.tropeSlug, name: tropes.name })
+    .from(dramaTropes)
+    .innerJoin(tropes, eq(tropes.slug, dramaTropes.tropeSlug))
+    .where(eq(dramaTropes.dramaId, id))
+    .orderBy(asc(tropes.featuredRank), asc(dramaTropes.position))
+
+  return {
+    drama: {
+      ...drama,
+      tropes: tropeRows.map((row) => row.name),
+      primaryTrope: drama.primaryTrope ?? tropeRows[0]?.name,
+    },
+    tropes: tropeRows,
+  }
+})
+
+export async function listRelatedDramas(
+  dramaId: string,
+  tropeSlugs: string[],
+  limit = 6,
+): Promise<Drama[]> {
+  const picked = new Map<string, DramaRow>()
+
+  if (tropeSlugs.length > 0) {
+    const rows = await db
+      .select()
+      .from(dramas)
+      .where(
+        and(
+          ne(dramas.id, dramaId),
+          inArray(
+            dramas.id,
+            db
+              .select({ id: dramaTropes.dramaId })
+              .from(dramaTropes)
+              .where(inArray(dramaTropes.tropeSlug, tropeSlugs)),
+          ),
+        ),
+      )
+      .orderBy(asc(dramas.featuredRank))
+      .limit(limit)
+    for (const row of rows) {
+      if (row.id !== dramaId && !picked.has(row.id)) picked.set(row.id, row)
+    }
+  }
+
+  if (picked.size < limit) {
+    const fallback = await db
+      .select()
+      .from(dramas)
+      .orderBy(asc(dramas.featuredRank))
+      .limit(limit + picked.size + 4)
+    for (const row of fallback) {
+      if (picked.size >= limit) break
+      if (row.id !== dramaId && !picked.has(row.id)) picked.set(row.id, row)
+    }
+  }
+
+  const ordered = [...picked.values()].slice(0, limit)
+  const withTropes = await tropeNamesByDrama(ordered.map((row) => row.id))
+  return ordered.map((row) => toDrama(row, withTropes.get(row.id)?.[0]))
+}
+
+export async function listDramaSitemapEntries(): Promise<Array<{ id: string; syncedAt: Date }>> {
+  return db.select({ id: dramas.id, syncedAt: dramas.syncedAt }).from(dramas).orderBy(asc(dramas.featuredRank))
 }
 
 async function fetchUpstream(path: string, accept: string): Promise<Response | null> {

@@ -1,9 +1,12 @@
 import type { Metadata } from 'next'
 import { LegalPage, type LegalSection } from '@/components/legal-page'
+import { INDEXABLE_ROBOTS } from '@/lib/site'
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy — Rebel Dramas',
+  title: 'Privacy Policy',
   description: 'How Rebel Dramas collects, uses, and protects your information.',
+  alternates: { canonical: '/privacy' },
+  robots: INDEXABLE_ROBOTS,
 }
 
 const SECTIONS: LegalSection[] = [

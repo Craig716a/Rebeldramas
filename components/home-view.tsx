@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
 import { SearchOverlay } from '@/components/search-overlay'
 import { useViewer } from '@/components/viewer-context'
-import { useCatalogFeed } from '@/lib/use-catalog'
+import { useCatalogFeed, type CatalogResponse } from '@/lib/use-catalog'
 import { cn } from '@/lib/utils'
 
 type Section = 'new' | 'short'
@@ -15,7 +15,7 @@ const SECTIONS: Array<{ id: Section; label: string; flame?: boolean }> = [
   { id: 'short', label: 'Binge tonight' },
 ]
 
-export function HomeView() {
+export function HomeView({ initialFeed }: { initialFeed?: CatalogResponse | null }) {
   const { openVip, launchDrama } = useViewer()
   const [section, setSection] = useState<Section>('new')
   const [trope, setTrope] = useState<string | null>(null)
@@ -26,6 +26,7 @@ export function HomeView() {
     section,
     trope,
     limit: 48,
+    initial: initialFeed ? { key: 'new|||48', data: initialFeed } : null,
   })
 
   useEffect(() => {

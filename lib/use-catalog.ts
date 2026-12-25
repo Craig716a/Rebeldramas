@@ -22,12 +22,15 @@ export async function jsonFetcher<T>(url: string): Promise<T> {
   return json as T
 }
 
+type InitialFeed = { key: string; data: CatalogResponse }
+
 type CatalogFeedParams = {
   section?: 'new' | 'short'
   trope?: string | null
   q?: string
   limit?: number
   enabled?: boolean
+  initial?: InitialFeed | null
 }
 
 export function useCatalogFeed({
@@ -36,18 +39,22 @@ export function useCatalogFeed({
   q = '',
   limit = 48,
   enabled = true,
+  initial = null,
 }: CatalogFeedParams) {
   const trimmedQuery = q.trim()
   const active = enabled && (trimmedQuery.length === 0 || trimmedQuery.length >= 2)
   const requestKey = `${section}|${trope ?? ''}|${trimmedQuery}|${limit}`
   const keyRef = useRef(requestKey)
+  const bootRef = useRef<CatalogResponse | null>(
+    initial && initial.key === requestKey ? initial.data : null,
+  )
 
-  const [dramas, setDramas] = useState<Drama[]>([])
-  const [tropes, setTropes] = useState<TropeOption[]>([])
-  const [total, setTotal] = useState(0)
-  const [hasMore, setHasMore] = useState(false)
-  const [page, setPage] = useState(0)
-  const [loading, setLoading] = useState(active)
+  const [dramas, setDramas] = useState<Drama[]>(() => bootRef.current?.dramas ?? [])
+  const [tropes, setTropes] = useState<TropeOption[]>(() => bootRef.current?.tropes ?? [])
+  const [total, setTotal] = useState(() => bootRef.current?.total ?? 0)
+  const [hasMore, setHasMore] = useState(() => bootRef.current?.hasMore ?? false)
+  const [page, setPage] = useState(() => bootRef.current?.page ?? 0)
+  const [loading, setLoading] = useState(() => active && !bootRef.current)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -78,6 +85,18 @@ export function useCatalogFeed({
 
   useEffect(() => {
     keyRef.current = requestKey
+    if (bootRef.current) {
+      const first = bootRef.current
+      bootRef.current = null
+      setDramas(first.dramas)
+      setTropes(first.tropes ?? [])
+      setTotal(first.total)
+      setHasMore(first.hasMore)
+      setPage(first.page)
+      setError(null)
+      setLoading(false)
+      return
+    }
     setDramas([])
     setPage(0)
     setTotal(0)
