@@ -11,12 +11,6 @@ importers:
       '@base-ui/react':
         specifier: ^1.5.0
         version: 1.5.0(@date-fns/tz@1.4.1)(@types/react@19.2.14)(date-fns@4.1.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@capacitor-community/admob':
-        specifier: 9.1.0
-        version: 9.1.0(@capacitor/core@9.2.1)
-      '@capacitor/core':
-        specifier: ^9.2.1
-        version: 9.2.1
       '@vercel/analytics':
         specifier: 1.6.1
         version: 1.6.1(next@16.4.6(@babel/core@7.29.7)(@types/node@24.10.4)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react@19.2.4)
@@ -250,15 +244,6 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-
-  '@capacitor-community/admob@9.1.0':
-    resolution: {integrity: sha512-OXzXSImsFoivw7XRGJkwpguLwzFgKxQoyAWXlDTEBNnGN+d2n6NsuuYswx4vC1H9TbY6APUvuS6GI8YmVSosdA==}
-    engines: {node: '>=24.0.0'}
-    peerDependencies:
-      '@capacitor/core': '>=9.0.0'
-
-  '@capacitor/core@9.2.1':
-    resolution: {integrity: sha512-yckk7ImcP0zO3Ic9bK1SMx32YN8l86Hkfd69a5jBYtwPjfjjsEWrk37vukJLw/15jrUyKkbSvEZ5IHxbXPO8+w==}
 
   '@date-fns/tz@1.4.1':
     resolution: {integrity: sha512-P5LUNhtbj6YfI3iJjw5EL9eUAG6OitD0W3fWQcpQjDRc/QIsL0tRNuO1PcDvPccWL1fSTXXdE1ds+l95DV/OFA==}
@@ -564,20 +549,6 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@rdlabo/capacitor-docgen@0.4.1':
-    resolution: {integrity: sha512-zUB0lwha4Omqyr5URy/QaFjP6Gh2xxTKAFI0MClqrmUxQwmV8c84+wGvqAoWPCzg4jk1MsU6oiRVuTkUV7xseA==}
-    engines: {node: '>=18.0.0'}
-    hasBin: true
-
-  '@rdlabo/ionic-theme-utils@0.1.5':
-    resolution: {integrity: sha512-LTf+GQ3S786xF1R6ITs9PtfDfSZxPcWJqzIzk046X9dvwgS+9+cCmdA5ENXYbo2Xbdv4KnxS/LKvm4fPL9THGQ==}
-    hasBin: true
-    peerDependencies:
-      '@ionic/core': '>=8.8.1 <10'
-    peerDependenciesMeta:
-      '@ionic/core':
-        optional: true
-
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
 
@@ -726,17 +697,6 @@ packages:
       vue-router:
         optional: true
 
-  '@webview-native-ui/engine@1.2.3':
-    resolution: {integrity: sha512-r8QeGUlZgf+y9d0kl9PTy7vDOetQoXLXkI199jaef5E3YT8zSWSjacjCjqUQQ+sFufqt71WzlI7k5iMs8ULxuQ==}
-    peerDependencies:
-      '@capacitor/core': ^8.0.0 || ^9.0.0
-      '@ionic/core': '>=8.8.1 <10'
-    peerDependenciesMeta:
-      '@capacitor/core':
-        optional: true
-      '@ionic/core':
-        optional: true
-
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
     engines: {node: '>= 0.6'}
@@ -839,9 +799,6 @@ packages:
 
   code-block-writer@13.0.3:
     resolution: {integrity: sha512-Oofo0pq3IKnsFtuHqSF7TqBfr71aeyZDVJ0HpmqB7FBM2qEigL0iPONSCZSO9pE9dZTAxANe5XHG9Uy0YMv8cg==}
-
-  colorette@2.0.20:
-    resolution: {integrity: sha512-IfEDxwoWIjkeXL1eXcDiow4UbKjhLdq6/EuSVR9GMN7KVH3r9gQ83e73hsz1Nd1T3ijd5xv1wcWRYO+D6kCI2w==}
 
   commander@11.1.0:
     resolution: {integrity: sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ==}
@@ -1219,9 +1176,6 @@ packages:
   get-stream@9.0.1:
     resolution: {integrity: sha512-kVCxPF3vQM/N0B1PmoqVUqgHP+EeVjmZSQn+1oCRPxd2P21P2F19lIgbR3HBosbB1PUhOAoctJnfEn2GbN2eZA==}
     engines: {node: '>=18'}
-
-  github-slugger@1.5.0:
-    resolution: {integrity: sha512-wIh+gKBI9Nshz2o46B0B3f5k/W+WI9ZAv6y5Dn5WJ5SK1t0TnDimB4WE5rmTD05ZAIn8HALCZVmCsvj0w0v0lw==}
 
   glob-parent@5.1.2:
     resolution: {integrity: sha512-AOIgSQCepiJYwP3ARnGx+5VnTu2HBYdzbGP45eLw1vr3zB3vZLeyed1sC9hnbcOc9/SrMyM5RPQrkGz4aS9Zow==}
@@ -1988,11 +1942,6 @@ packages:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
 
-  typescript@4.2.4:
-    resolution: {integrity: sha512-V+evlYHZnQkaz8TRBuxTA92yZBPotr5H+WhQ7bD3hZUndx5tGOa1fuCgeSjxAzM1RiN5IzvadIXTVefuuwZCRg==}
-    engines: {node: '>=4.2.0'}
-    hasBin: true
-
   typescript@5.7.3:
     resolution: {integrity: sha512-84MVSjMEHP+FQRPy3pX9sTVV/INIex71s9TL2Gm5FG/WG1SqXeKyZ0k7/blY/4FdOzI12CBy1vGc4og/eus0fw==}
     engines: {node: '>=14.17'}
@@ -2296,18 +2245,6 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.2.14
 
-  '@capacitor-community/admob@9.1.0(@capacitor/core@9.2.1)':
-    dependencies:
-      '@capacitor/core': 9.2.1
-      '@rdlabo/capacitor-docgen': 0.4.1
-      '@webview-native-ui/engine': 1.2.3(@capacitor/core@9.2.1)
-    transitivePeerDependencies:
-      - '@ionic/core'
-
-  '@capacitor/core@9.2.1':
-    dependencies:
-      tslib: 2.8.1
-
   '@date-fns/tz@1.4.1':
     optional: true
 
@@ -2549,15 +2486,6 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.1
 
-  '@rdlabo/capacitor-docgen@0.4.1':
-    dependencies:
-      colorette: 2.0.20
-      github-slugger: 1.5.0
-      minimist: 1.2.8
-      typescript: 4.2.4
-
-  '@rdlabo/ionic-theme-utils@0.1.5': {}
-
   '@sec-ant/readable-stream@0.4.1': {}
 
   '@sindresorhus/merge-streams@4.0.0': {}
@@ -2666,12 +2594,6 @@ snapshots:
       next: 16.4.6(@babel/core@7.29.7)(@types/node@24.10.4)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       react: 19.2.4
 
-  '@webview-native-ui/engine@1.2.3(@capacitor/core@9.2.1)':
-    dependencies:
-      '@rdlabo/ionic-theme-utils': 0.1.5
-    optionalDependencies:
-      '@capacitor/core': 9.2.1
-
   accepts@2.0.0:
     dependencies:
       mime-types: 3.0.2
@@ -2771,8 +2693,6 @@ snapshots:
   clsx@2.1.1: {}
 
   code-block-writer@13.0.3: {}
-
-  colorette@2.0.20: {}
 
   commander@11.1.0: {}
 
@@ -3056,8 +2976,6 @@ snapshots:
     dependencies:
       '@sec-ant/readable-stream': 0.4.1
       is-stream: 4.0.1
-
-  github-slugger@1.5.0: {}
 
   glob-parent@5.1.2:
     dependencies:
@@ -3773,8 +3691,6 @@ snapshots:
       content-type: 2.0.0
       media-typer: 1.1.0
       mime-types: 3.0.2
-
-  typescript@4.2.4: {}
 
   typescript@5.7.3: {}
 

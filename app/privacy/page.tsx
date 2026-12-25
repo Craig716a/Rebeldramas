@@ -20,7 +20,7 @@ const SECTIONS: LegalSection[] = [
       'Profile information: a random profile ID stored on your device, the nickname you enter, your app preferences, and your watch progress, liked and saved stories.',
       'Usage information: which episodes you open, how far you watch, interactions with rewards features, and general device or browser details such as device type, operating system, language, and approximate region.',
       'Analytics information: aggregated page and feature usage collected through privacy-friendly analytics, such as Vercel Analytics.',
-      'Advertising information: our advertising partners, such as Google AdMob and other ad networks, may collect device identifiers, IP address, approximate location, and ad interaction data to deliver, measure, and improve ads.',
+      'Advertising information: our advertising partners, such as HilltopAds and other ad networks, may collect device identifiers, IP address, approximate location, and ad interaction data to deliver, measure, and improve ads.',
       'Messages you send us: information you include when you contact us through Help & Feedback.',
     ],
   },
