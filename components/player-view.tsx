@@ -23,6 +23,8 @@ import { cn } from '@/lib/utils'
 
 const SPEEDS = [1, 1.25, 1.5, 2]
 
+type PendingSwitch = { kind: 'episode'; episode: number } | { kind: 'next-drama' } | null
+
 type PlayerViewProps = {
   drama: Drama
   initialEpisode: number
@@ -146,7 +148,7 @@ export function PlayerView({
   const episodesOpenRef = useRef(false)
   const mountedRef = useRef(true)
   const adGateRef = useRef(false)
-  const pendingNextRef = useRef<number | null>(null)
+  const pendingNextRef = useRef<PendingSwitch>(null)
 
   onExitRef.current = onExit
   onNextDramaRef.current = onNextDrama
@@ -238,11 +240,23 @@ export function PlayerView({
     [reportProgress, total],
   )
 
-  const advanceWithAd = useCallback(
-    (next: number) => {
-      if (adGateRef.current) return
+  const completeSwitch = useCallback(
+    (pending: PendingSwitch) => {
+      if (!pending) return
+      if (pending.kind === 'next-drama') {
+        onNextDramaRef.current()
+        return
+      }
+      goToEpisode(pending.episode)
+    },
+    [goToEpisode],
+  )
+
+  const switchWithAd = useCallback(
+    (pending: PendingSwitch) => {
+      if (!pending || adGateRef.current) return
       adGateRef.current = true
-      pendingNextRef.current = next
+      pendingNextRef.current = pending
       videoRef.current?.pause()
 
       void fetchEpisodeInterstitialAd().then((creative) => {
@@ -254,10 +268,10 @@ export function PlayerView({
         adGateRef.current = false
         const target = pendingNextRef.current
         pendingNextRef.current = null
-        if (target != null) goToEpisode(target)
+        completeSwitch(target)
       })
     },
-    [goToEpisode],
+    [completeSwitch],
   )
 
   const finishAd = useCallback(() => {
@@ -265,27 +279,27 @@ export function PlayerView({
     pendingNextRef.current = null
     adGateRef.current = false
     setAd(null)
-    if (target != null) goToEpisode(target)
-  }, [goToEpisode])
+    completeSwitch(target)
+  }, [completeSwitch])
 
   const goNext = useCallback(() => {
     if (episodeRef.current >= total) {
       if (timeRef.current > 0.5 && !endedRef.current) {
         reportProgress(episodeRef.current, timeRef.current)
       }
-      onNextDramaRef.current()
+      switchWithAd({ kind: 'next-drama' })
       return
     }
-    advanceWithAd(episodeRef.current + 1)
-  }, [advanceWithAd, reportProgress, total])
+    switchWithAd({ kind: 'episode', episode: episodeRef.current + 1 })
+  }, [reportProgress, switchWithAd, total])
 
   const goPrevious = useCallback(() => {
     if (episodeRef.current > 1) {
-      goToEpisode(episodeRef.current - 1)
+      switchWithAd({ kind: 'episode', episode: episodeRef.current - 1 })
     } else {
       notify('You are on the first episode.', 'info')
     }
-  }, [goToEpisode, notify])
+  }, [notify, switchWithAd])
 
   const handleExit = useCallback(() => {
     if (!endedRef.current && timeRef.current > 0.5) {
@@ -306,14 +320,14 @@ export function PlayerView({
   useEffect(() => {
     if (!ended) return
     if (episode >= total) {
-      const timer = window.setTimeout(() => onNextDramaRef.current(), 900)
+      const timer = window.setTimeout(() => switchWithAd({ kind: 'next-drama' }), 900)
       return () => window.clearTimeout(timer)
     }
     const timer = window.setTimeout(() => {
-      advanceWithAd(episode + 1)
+      switchWithAd({ kind: 'episode', episode: episode + 1 })
     }, 550)
     return () => window.clearTimeout(timer)
-  }, [advanceWithAd, ended, episode, total])
+  }, [ended, episode, switchWithAd, total])
 
   function handleLoadedMetadata() {
     const video = videoRef.current
@@ -444,7 +458,7 @@ export function PlayerView({
   function playFromSheet(number: number) {
     setEpisodesOpen(false)
     if (number === episodeRef.current) return
-    advanceWithAd(number)
+    switchWithAd({ kind: 'episode', episode: number })
   }
 
   function toggleLike() {
@@ -465,7 +479,7 @@ export function PlayerView({
   }
 
   function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
-    if (episodesOpen) return
+    if (episodesOpen || adGateRef.current) return
     if (Math.abs(event.deltaY) < 20) return
     const now = Date.now()
     if (now - wheelLockRef.current < 800) return
@@ -491,7 +505,7 @@ export function PlayerView({
   function handleTouchEnd(event: React.TouchEvent<HTMLDivElement>) {
     const start = touchStartRef.current
     touchStartRef.current = null
-    if (!start || episodesOpen) return
+    if (!start || episodesOpen || adGateRef.current) return
     const touch = event.changedTouches[0]
     if (!touch) return
     const deltaX = touch.clientX - start.x
