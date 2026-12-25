@@ -35,10 +35,10 @@ type AppShellProps = {
   initialState: ViewerState | null
   initialPlay?: { dramaId: string; episode?: number } | null
   initialFeed?: CatalogResponse | null
-  children?: ReactNode
+  homeSeo?: ReactNode
 }
 
-export function AppShell({ initialState, initialPlay, initialFeed, children }: AppShellProps) {
+export function AppShell({ initialState, initialPlay, initialFeed, homeSeo }: AppShellProps) {
   const { data, error, mutate } = useSWR<Payload>('/api/state', fetcher, {
     fallbackData: initialState ? { state: initialState } : undefined,
     revalidateIfStale: false,
@@ -149,15 +149,15 @@ export function AppShell({ initialState, initialPlay, initialFeed, children }: A
 
   const hideNav = tab === 'forYou' && feedImmersive
   const frameClass =
-    'relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-background shadow-[0_0_80px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.06]'
+    'relative flex h-full w-full max-w-[430px] flex-col overflow-hidden bg-background shadow-[0_0_80px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.06]'
 
   return (
-    <div className="flex min-h-dvh flex-col items-center bg-background">
+    <div className="flex h-dvh w-full items-center justify-center overflow-hidden overscroll-none bg-background">
       {contextValue ? (
         <ViewerProvider value={contextValue}>
           <div id="watch" className={frameClass}>
             <main className="relative min-h-0 flex-1 overflow-hidden">
-              {tab === 'home' && <HomeView initialFeed={initialFeed} />}
+              {tab === 'home' && <HomeView initialFeed={initialFeed} seo={homeSeo} />}
               {tab === 'forYou' && (
                 <ForYouView
                   onImmersiveChange={setFeedImmersive}
@@ -242,8 +242,6 @@ export function AppShell({ initialState, initialPlay, initialFeed, children }: A
           </div>
         </div>
       )}
-
-      {children ? <div className="w-full max-w-[430px]">{children}</div> : null}
     </div>
   )
 }

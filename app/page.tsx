@@ -93,8 +93,11 @@ export default async function Page({
   }
 
   return (
-    <AppShell initialState={initialState} initialPlay={initialPlay} initialFeed={initialFeed}>
-      <HomeSeo featured={featured} genres={genres} totalDramas={initialFeed?.total ?? null} />
-    </AppShell>
+    <AppShell
+      initialState={initialState}
+      initialPlay={initialPlay}
+      initialFeed={initialFeed}
+      homeSeo={<HomeSeo featured={featured} genres={genres} totalDramas={initialFeed?.total ?? null} />}
+    />
   )
 }

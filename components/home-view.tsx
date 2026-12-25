@@ -1,7 +1,7 @@
 'use client'
 
 import { Crown, Flame, Loader2, Search, SlidersHorizontal } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
 import { SearchOverlay } from '@/components/search-overlay'
 import { useViewer } from '@/components/viewer-context'
@@ -15,7 +15,13 @@ const SECTIONS: Array<{ id: Section; label: string; flame?: boolean }> = [
   { id: 'short', label: 'Binge tonight' },
 ]
 
-export function HomeView({ initialFeed }: { initialFeed?: CatalogResponse | null }) {
+export function HomeView({
+  initialFeed,
+  seo,
+}: {
+  initialFeed?: CatalogResponse | null
+  seo?: ReactNode
+}) {
   const { openVip, launchDrama } = useViewer()
   const [section, setSection] = useState<Section>('new')
   const [trope, setTrope] = useState<string | null>(null)
@@ -217,6 +223,8 @@ export function HomeView({ initialFeed }: { initialFeed?: CatalogResponse | null
             </button>
           </div>
         )}
+
+        {seo}
       </div>
 
       {searchOpen && (
