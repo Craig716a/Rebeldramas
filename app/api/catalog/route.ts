@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { listCatalog, listTropes, type CatalogSection } from '@/lib/catalog'
+import { refreshCatalogIfStale } from '@/lib/catalog-sync'
 import { DRAMA_ID_PATTERN } from '@/lib/dramas'
 
 export const dynamic = 'force-dynamic'
@@ -20,6 +21,9 @@ export async function GET(request: NextRequest) {
         headers: { 'Cache-Control': 'private, max-age=30' },
       })
     }
+
+    // Pull dramas published on the source site before answering listing requests.
+    await refreshCatalogIfStale()
 
     const sectionParam = params.get('section')
     const section: CatalogSection = sectionParam === 'short' ? 'short' : 'new'
@@ -45,7 +49,7 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json(payload, {
-      headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
+      headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' },
     })
   } catch (error) {
     console.error('[v0] Catalog request failed:', error)

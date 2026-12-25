@@ -11,13 +11,16 @@ import {
   Coins,
   Copy,
   Crown,
+  FileText,
   Gift,
   Globe,
   Pencil,
   Settings,
+  ShieldCheck,
   Sparkles,
   Star,
 } from 'lucide-react'
+import Link from 'next/link'
 import { useState } from 'react'
 import { HelpSheet, LanguageSheet, SettingsSheet } from '@/components/profile-sheets'
 import { useViewer } from '@/components/viewer-context'
@@ -30,23 +33,37 @@ function MenuRow({
   label,
   hint,
   onClick,
+  href,
 }: {
   icon: typeof Gift
   label: string
   hint?: string
-  onClick: () => void
+  onClick?: () => void
+  href?: string
 }) {
   const Icon = icon
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-    >
+  const className =
+    'flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
+  const content = (
+    <>
       <Icon className="size-[19px] shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden="true" />
       <span className="flex-1 text-[14px] font-medium text-foreground">{label}</span>
       {hint && <span className="text-[12px] text-muted-foreground">{hint}</span>}
       <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </>
+  )
+
+  if (href) {
+    return (
+      <Link href={href} className={className}>
+        {content}
+      </Link>
+    )
+  }
+
+  return (
+    <button type="button" onClick={onClick} className={className}>
+      {content}
     </button>
   )
 }
@@ -360,6 +377,11 @@ export function ProfileView() {
               onClick={() => setLanguageOpen(true)}
             />
             <MenuRow icon={CircleHelp} label="Help & Feedback" onClick={() => setHelpOpen(true)} />
+          </div>
+
+          <div className="mt-3 divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.07] bg-surface">
+            <MenuRow icon={FileText} label="Terms of Service" href="/terms" />
+            <MenuRow icon={ShieldCheck} label="Privacy Policy" href="/privacy" />
           </div>
         </nav>
       </div>
