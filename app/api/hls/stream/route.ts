@@ -1,15 +1,29 @@
 import { NextResponse } from 'next/server'
-import { UPSTREAM_HEADERS, rewritePlaylist, verifyHlsToken } from '@/lib/hls'
+import { fetchUpstreamMedia, isBlockedFromServer, rewritePlaylist, verifyHlsToken } from '@/lib/hls'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-function sniffContentType(buffer: Buffer, upstreamType: string): string {
-  const head = buffer.subarray(0, 16).toString('latin1')
-  if (head.startsWith('#EXTM3U')) return 'application/vnd.apple.mpegurl'
-  if (buffer.length > 0 && buffer[0] === 0x47) return 'video/mp2t'
-  if (buffer.length > 12 && buffer.subarray(4, 8).toString('latin1') === 'ftyp') return 'video/mp4'
-  return upstreamType || 'application/octet-stream'
+const SEGMENT_TYPES: Record<string, string> = {
+  ts: 'video/mp2t',
+  m2ts: 'video/mp2t',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  m4s: 'video/iso.segment',
+  webm: 'video/webm',
+  aac: 'audio/aac',
+  mp3: 'audio/mpeg',
+  vtt: 'text/vtt',
+}
+
+function extensionOf(url: string): string {
+  try {
+    const path = new URL(url).pathname
+    const dot = path.lastIndexOf('.')
+    return dot === -1 ? '' : path.slice(dot + 1).toLowerCase()
+  } catch {
+    return ''
+  }
 }
 
 export async function GET(request: Request) {
@@ -20,20 +34,26 @@ export async function GET(request: Request) {
   }
 
   try {
-    const upstream = await fetch(target, {
-      headers: UPSTREAM_HEADERS,
-      signal: AbortSignal.timeout(20000),
-      cache: 'no-store',
-    })
+    const upstream = await fetchUpstreamMedia(target, { range: request.headers.get('range') })
     if (!upstream.ok) {
+      console.error('[v0] HLS upstream rejected:', target, upstream.status)
+      upstream.body?.cancel().catch(() => {})
+      if (isBlockedFromServer(upstream.status)) {
+        return NextResponse.redirect(target, 307)
+      }
       return NextResponse.json({ error: 'Stream unavailable.' }, { status: 502 })
     }
 
-    const buffer = Buffer.from(await upstream.arrayBuffer())
     const upstreamType = upstream.headers.get('content-type') ?? ''
+    const extension = extensionOf(target)
+    const isPlaylist = /mpegurl/i.test(upstreamType) || extension === 'm3u8'
 
-    if (buffer.subarray(0, 16).toString('latin1').startsWith('#EXTM3U')) {
-      return new NextResponse(rewritePlaylist(buffer.toString('utf8'), target), {
+    if (isPlaylist) {
+      const text = await upstream.text()
+      if (!text.trimStart().startsWith('#EXTM3U')) {
+        return NextResponse.json({ error: 'Stream unavailable.' }, { status: 502 })
+      }
+      return new NextResponse(rewritePlaylist(text, target), {
         status: 200,
         headers: {
           'Content-Type': 'application/vnd.apple.mpegurl',
@@ -42,17 +62,19 @@ export async function GET(request: Request) {
       })
     }
 
-    const contentType = sniffContentType(buffer, upstreamType)
-    return new NextResponse(new Uint8Array(buffer), {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Content-Length': String(buffer.length),
-        'Cache-Control': contentType === 'video/mp2t' ? 'public, max-age=3600' : 'private, max-age=300',
-      },
+    const headers = new Headers({
+      'Content-Type': SEGMENT_TYPES[extension] ?? (upstreamType || 'application/octet-stream'),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=3600',
     })
+    const length = upstream.headers.get('content-length')
+    if (length) headers.set('Content-Length', length)
+    const contentRange = upstream.headers.get('content-range')
+    if (contentRange) headers.set('Content-Range', contentRange)
+
+    return new NextResponse(upstream.body, { status: upstream.status === 206 ? 206 : 200, headers })
   } catch (error) {
-    console.error('[v0] HLS segment proxy failed:', target, error)
+    console.error('[v0] HLS stream proxy failed:', target, error)
     return NextResponse.json({ error: 'Stream unavailable.' }, { status: 502 })
   }
 }

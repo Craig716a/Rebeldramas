@@ -1,4 +1,5 @@
 import { inArray, sql } from 'drizzle-orm'
+import { seedMissingEpisodes } from './catalog'
 import { db } from './db'
 import { dramas } from './db/schema'
 
@@ -12,6 +13,8 @@ const REQUEST_PAGE_LIMIT = 8
 const FULL_BUDGET_MS = 50_000
 const FULL_PAGE_LIMIT = 40
 const FULL_MIN_INTERVAL_SECONDS = 10
+const REQUEST_SEED_BUDGET_MS = 900
+const FULL_SEED_BUDGET_MS = 8000
 const PAGE_TIMEOUT_MS = 5000
 const UPDATE_CHUNK = 200
 const INSERT_CHUNK = 200
@@ -165,7 +168,11 @@ async function insertNewDramas(cards: UpstreamCard[]) {
   })
 }
 
-async function runSyncPass(budgetMs: number, maxPages: number): Promise<CatalogSyncResult> {
+async function runSyncPass(
+  budgetMs: number,
+  maxPages: number,
+  seedBudgetMs: number,
+): Promise<CatalogSyncResult> {
   const deadline = Date.now() + budgetMs
   const newCards: UpstreamCard[] = []
   const newIds = new Set<string>()
@@ -224,6 +231,13 @@ async function runSyncPass(budgetMs: number, maxPages: number): Promise<CatalogS
 
   if (episodeUpdates.length > 0) await applyEpisodeUpdates(episodeUpdates)
   if (newCards.length > 0) await insertNewDramas(newCards)
+  if (newCards.length > 0 && seedBudgetMs > 0) {
+    try {
+      await seedMissingEpisodes(newCards.length, seedBudgetMs)
+    } catch (error) {
+      console.error('[v0] Episode seeding failed:', error)
+    }
+  }
 
   await db.execute(sql`
     UPDATE catalog_sync_state
@@ -235,8 +249,12 @@ async function runSyncPass(budgetMs: number, maxPages: number): Promise<CatalogS
   return { added: newCards.length, updated: episodeUpdates.length, pages, caughtUp }
 }
 
-function startPass(budgetMs: number, maxPages: number): Promise<CatalogSyncResult> {
-  const pass = runSyncPass(budgetMs, maxPages)
+function startPass(
+  budgetMs: number,
+  maxPages: number,
+  seedBudgetMs: number,
+): Promise<CatalogSyncResult> {
+  const pass = runSyncPass(budgetMs, maxPages, seedBudgetMs)
     .catch(async (error) => {
       await recordFailure(error)
       throw error
@@ -257,7 +275,7 @@ export async function refreshCatalogIfStale(): Promise<CatalogSyncResult | null>
   try {
     const claimed = await claimSyncSlot()
     if (!claimed) return null
-    return await startPass(REQUEST_BUDGET_MS, REQUEST_PAGE_LIMIT)
+    return await startPass(REQUEST_BUDGET_MS, REQUEST_PAGE_LIMIT, REQUEST_SEED_BUDGET_MS)
   } catch (error) {
     await recordFailure(error)
     console.error('[v0] Catalog refresh failed:', error)
@@ -282,5 +300,11 @@ export async function syncCatalogNow(): Promise<CatalogSyncResult> {
   if (claim.rows.length === 0) {
     return { added: 0, updated: 0, pages: 0, caughtUp: false, skipped: true }
   }
-  return startPass(FULL_BUDGET_MS, FULL_PAGE_LIMIT)
+  const result = await startPass(FULL_BUDGET_MS, FULL_PAGE_LIMIT, FULL_SEED_BUDGET_MS)
+  try {
+    await seedMissingEpisodes(48, FULL_SEED_BUDGET_MS)
+  } catch (error) {
+    console.error('[v0] Episode seeding failed:', error)
+  }
+  return result
 }

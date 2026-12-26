@@ -9,11 +9,62 @@ const SECRET = crypto
   .update(`reelora-hls:${process.env.HLS_SIGNING_SECRET ?? process.env.DATABASE_URL ?? 'local'}`)
   .digest()
 
+const ACCEPT_LANGUAGE = 'en-US,en;q=0.9'
+
+// Origin-hosted mirrors expect the source site as the referrer.
 export const UPSTREAM_HEADERS = {
   'User-Agent': UPSTREAM_USER_AGENT,
   Referer: `${ORIGIN}/`,
   Accept: '*/*',
-  'Accept-Language': 'en-US,en;q=0.9',
+  'Accept-Language': ACCEPT_LANGUAGE,
+}
+
+// CDN mirrors (CloudFront) block requests that carry the source site's referrer.
+const CDN_HEADERS = {
+  'User-Agent': UPSTREAM_USER_AGENT,
+  Accept: '*/*',
+  'Accept-Language': ACCEPT_LANGUAGE,
+}
+
+const MEDIA_TIMEOUT_MS = 30000
+
+/**
+ * Some mirrors sit behind a bot wall that rejects datacenter IPs outright. Those
+ * requests fail with 403 from the server but still work from a viewer's browser.
+ */
+export function isBlockedFromServer(status: number): boolean {
+  return status === 403 || status === 451
+}
+
+/**
+ * Fetches a playlist or segment from a mirror. The referrer is tried first because
+ * origin mirrors require it, then dropped because CDN mirrors reject it.
+ */
+export async function fetchUpstreamMedia(
+  url: string,
+  { range }: { range?: string | null } = {},
+): Promise<Response> {
+  const signal = AbortSignal.timeout(MEDIA_TIMEOUT_MS)
+  const attempt = (headers: Record<string, string>) =>
+    fetch(url, {
+      headers: range ? { ...headers, Range: range } : headers,
+      signal,
+      cache: 'no-store',
+    })
+
+  let rejected: Response | null = null
+  for (const headers of [UPSTREAM_HEADERS, CDN_HEADERS]) {
+    try {
+      const response = await attempt(headers)
+      if (response.ok) return response
+      if (rejected) rejected.body?.cancel().catch(() => {})
+      rejected = response
+    } catch (error) {
+      if (signal.aborted) throw error
+    }
+  }
+  if (rejected) return rejected
+  throw new Error(`Media request failed: ${url}`)
 }
 
 // Mirrors that list protocol-less paths are served through DramaBee's own origin.

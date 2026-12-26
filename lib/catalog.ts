@@ -1,5 +1,5 @@
 import { cache } from 'react'
-import { and, asc, eq, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm'
 import { db } from './db'
 import { dramaEpisodes, dramas, dramaTropes, tropes } from './db/schema'
 import type { Drama } from './dramas'
@@ -365,35 +365,78 @@ export async function getDramaDetail(id: string): Promise<Drama | null> {
 }
 
 const OWN_HOST = /^(dramabee\.app|v\.739205\d+\.xyz)$/i
+const EPISODE_REFRESH_MS = 6 * 60 * 60 * 1000
+const EPISODE_CHUNK = 40
 
+type EpisodeRow = { number: number; host: string; url: string }
 type Mirror = { host?: string; urls?: string[] }
 
-function pickMirror(mirrors: Mirror[], episodeCount: number): { host: string; urls: string[] } | null {
+function hostOfUrl(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return ORIGIN.replace(/^https?:\/\//, '')
+  }
+}
+
+function pickMirror(mirrors: Mirror[]): { host: string; urls: string[] } | null {
   const candidates = mirrors
     .filter((mirror) => Array.isArray(mirror.urls) && mirror.urls.length > 0)
-    .map((mirror) => ({
-      host: mirror.host ?? (() => {
-        try {
-          return new URL(mirror.urls![0]).host
-        } catch {
-          return ''
-        }
-      })(),
-      urls: mirror.urls as string[],
-    }))
+    .map((mirror) => {
+      const urls = (mirror.urls as unknown[]).filter(
+        (url): url is string => typeof url === 'string' && url.length > 0,
+      )
+      return { host: mirror.host ?? hostOfUrl(urls[0] ?? ''), urls }
+    })
+    .filter((mirror) => mirror.urls.length > 0)
+  if (candidates.length === 0) return null
 
-  const complete = candidates.filter((mirror) => mirror.urls.length >= episodeCount)
-  const pool = complete.length > 0 ? complete : candidates
-  if (pool.length === 0) return null
-
+  // The mirror with the most episodes is the one that has the latest releases.
+  const longest = Math.max(...candidates.map((mirror) => mirror.urls.length))
+  const pool = candidates.filter((mirror) => mirror.urls.length === longest)
   const own = pool.find((mirror) => OWN_HOST.test(mirror.host))
   return own ?? pool[0]
+}
+
+async function loadUpstreamEpisodes(sourceId: number): Promise<EpisodeRow[]> {
+  const response = await fetchUpstream(`/api/eps/${sourceId}`, 'application/json')
+  if (!response?.ok) return []
+  try {
+    const mirrors = (await response.json()) as Mirror[]
+    const mirror = Array.isArray(mirrors) ? pickMirror(mirrors) : null
+    if (!mirror) return []
+    return mirror.urls.map((url, index) => ({ number: index + 1, host: mirror.host, url }))
+  } catch (error) {
+    console.error('[v0] Could not parse DramaBee episode list:', sourceId, error)
+    return []
+  }
+}
+
+async function storeEpisodes(dramaId: string, rows: EpisodeRow[]): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (let offset = 0; offset < rows.length; offset += EPISODE_CHUNK) {
+      await tx
+        .insert(dramaEpisodes)
+        .values(rows.slice(offset, offset + EPISODE_CHUNK).map((item) => ({ dramaId, ...item })))
+        .onConflictDoUpdate({
+          target: [dramaEpisodes.dramaId, dramaEpisodes.number],
+          set: { host: sql`excluded.host`, url: sql`excluded.url`, fetchedAt: sql`now()` },
+        })
+    }
+    await tx
+      .delete(dramaEpisodes)
+      .where(and(eq(dramaEpisodes.dramaId, dramaId), gt(dramaEpisodes.number, rows.length)))
+    await tx
+      .update(dramas)
+      .set({ episodeCount: rows.length })
+      .where(and(eq(dramas.id, dramaId), ne(dramas.episodeCount, rows.length)))
+  })
 }
 
 export async function ensureEpisodes(
   dramaId: string,
   refresh = false,
-): Promise<Array<{ number: number; host: string; url: string }> | null> {
+): Promise<EpisodeRow[] | null> {
   const [row] = await db
     .select({
       id: dramas.id,
@@ -411,33 +454,52 @@ export async function ensureEpisodes(
     .where(eq(dramaEpisodes.dramaId, dramaId))
     .orderBy(asc(dramaEpisodes.number))
 
-  if (!refresh && cached.length >= row.episodeCount) return cached
+  if (!refresh && cached.length >= row.episodeCount && cached.length > 0) {
+    const [stamp] = await db
+      .select({ fetchedAt: sql<string | Date | null>`max(${dramaEpisodes.fetchedAt})` })
+      .from(dramaEpisodes)
+      .where(eq(dramaEpisodes.dramaId, dramaId))
+    const latest = stamp?.fetchedAt ? new Date(stamp.fetchedAt).getTime() : 0
+    if (Date.now() - latest < EPISODE_REFRESH_MS) return cached
+  }
 
-  const response = await fetchUpstream(`/api/eps/${row.sourceId}`, 'application/json')
-  if (response?.ok) {
-    try {
-      const mirrors = (await response.json()) as Mirror[]
-      const mirror = Array.isArray(mirrors) ? pickMirror(mirrors, row.episodeCount) : null
-      if (mirror) {
-        const rows = mirror.urls.slice(0, row.episodeCount).map((url, index) => ({
-          dramaId,
-          number: index + 1,
-          host: mirror.host,
-          url,
-        }))
-        if (rows.length > 0) {
-          await db.delete(dramaEpisodes).where(eq(dramaEpisodes.dramaId, dramaId))
-          const CHUNK = 40
-          for (let offset = 0; offset < rows.length; offset += CHUNK) {
-            await db.insert(dramaEpisodes).values(rows.slice(offset, offset + CHUNK))
-          }
-          return rows.map((item) => ({ number: item.number, host: item.host, url: item.url }))
-        }
-      }
-    } catch (error) {
-      console.error('[v0] Could not parse DramaBee episode list:', dramaId, error)
-    }
+  const fresh = await loadUpstreamEpisodes(row.sourceId)
+  if (fresh.length > 0) {
+    await storeEpisodes(dramaId, fresh)
+    return fresh
   }
 
   return cached.length > 0 ? cached : null
+}
+
+/**
+ * Pulls episode lists for synced dramas that do not have one stored yet, so a new
+ * release arrives with its full episode list instead of waiting for a first play.
+ */
+export async function seedMissingEpisodes(limit = 24, budgetMs = 6000): Promise<number> {
+  const result = await db.execute(sql`
+    SELECT d.id, d.source_id
+    FROM dramas d
+    LEFT JOIN drama_episodes e ON e.drama_id = d.id
+    WHERE e.drama_id IS NULL
+    ORDER BY d.featured_rank ASC
+    LIMIT ${limit}
+  `)
+  const pending = result.rows as Array<{ id: string; source_id: number }>
+  const deadline = Date.now() + budgetMs
+  let cursor = 0
+  let seeded = 0
+
+  const worker = async () => {
+    while (cursor < pending.length && Date.now() < deadline) {
+      const row = pending[cursor++]
+      const episodes = await loadUpstreamEpisodes(Number(row.source_id))
+      if (episodes.length === 0) continue
+      await storeEpisodes(String(row.id), episodes)
+      seeded += 1
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker))
+  return seeded
 }

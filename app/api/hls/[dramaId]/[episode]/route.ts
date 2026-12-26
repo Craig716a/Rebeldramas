@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server'
 import { ensureEpisodes } from '@/lib/catalog'
 import { DRAMA_ID_PATTERN } from '@/lib/dramas'
-import { absoluteUpstreamUrl, UPSTREAM_HEADERS, rewritePlaylist } from '@/lib/hls'
+import { absoluteUpstreamUrl, fetchUpstreamMedia, isBlockedFromServer, rewritePlaylist } from '@/lib/hls'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 type PlaylistResult =
   | { ok: true; body: string }
-  | { ok: false; status: 404 | 502 }
+  | { ok: false; status: 404 | 502; directUrl?: string }
 
 async function loadPlaylist(
   dramaId: string,
@@ -20,14 +20,15 @@ async function loadPlaylist(
   if (!target) return { ok: false, status: 404 }
 
   const playlistUrl = absoluteUpstreamUrl(target.url)
-  const upstream = await fetch(playlistUrl, {
-    headers: UPSTREAM_HEADERS,
-    signal: AbortSignal.timeout(15000),
-    cache: 'no-store',
-  })
+  const upstream = await fetchUpstreamMedia(playlistUrl)
   if (!upstream.ok) {
     console.error('[v0] Playlist upstream rejected:', dramaId, episode, playlistUrl, upstream.status)
-    return { ok: false, status: 502 }
+    upstream.body?.cancel().catch(() => {})
+    return {
+      ok: false,
+      status: 502,
+      directUrl: isBlockedFromServer(upstream.status) ? playlistUrl : undefined,
+    }
   }
 
   const text = await upstream.text()
@@ -53,6 +54,10 @@ export async function GET(
       result = await loadPlaylist(dramaId, episode, true)
     }
     if (!result.ok) {
+      if (result.directUrl) {
+        // The mirror refuses our server's IP, so let the viewer's browser load it directly.
+        return NextResponse.redirect(result.directUrl, 302)
+      }
       return NextResponse.json({ error: 'Episode unavailable.' }, { status: result.status })
     }
 
