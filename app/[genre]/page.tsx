@@ -206,7 +206,7 @@ export default async function GenrePage({ params, searchParams }: Props) {
             <ul className="mt-5 grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3">
               {result.dramas.map((drama, index) => (
                 <li key={drama.id}>
-                  <DramaCard drama={drama} priority={index < 3} />
+                  <DramaCard drama={drama} priority={index < 3} play />
                 </li>
               ))}
             </ul>
@@ -271,9 +271,8 @@ export default async function GenrePage({ params, searchParams }: Props) {
         </h2>
         <p className="mt-3 text-pretty text-[13.5px] leading-relaxed text-muted-foreground">
           You can watch {genre.navLabel.toLowerCase()} short dramas online right here on Rebel
-          Dramas. Open any title above to read its synopsis and episode count, then press Watch Now
-          to play from episode 1 in your browser. Episodes are free to watch, and your progress is
-          saved so you can pick the story back up later.
+          Dramas. Tap any poster above to play straight from episode 1 in your browser. Episodes
+          are free to watch, and your progress is saved so you can pick the story back up later.
         </p>
         <p className="mt-2 text-pretty text-[13.5px] leading-relaxed text-muted-foreground">
           Not sure where to start? Read the{' '}

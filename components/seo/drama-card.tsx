@@ -1,20 +1,24 @@
 import Link from 'next/link'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
 import type { Drama } from '@/lib/dramas'
-import { dramaPath } from '@/lib/site'
+import { dramaPath, playPath } from '@/lib/site'
 
 export function DramaCard({
   drama,
   priority,
   sizes = '(max-width: 640px) 45vw, 220px',
+  play = false,
 }: {
   drama: Drama
   priority?: boolean
   sizes?: string
+  play?: boolean
 }) {
   return (
     <Link
-      href={dramaPath(drama.id)}
+      href={play ? playPath(drama.id) : dramaPath(drama.id)}
+      prefetch={play ? false : undefined}
+      aria-label={play ? `Play ${drama.title}` : undefined}
       className="group overflow-hidden rounded-2xl border border-white/[0.06] bg-surface transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="relative aspect-[3/4] overflow-hidden bg-surface-raised">

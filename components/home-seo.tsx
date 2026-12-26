@@ -1,6 +1,6 @@
 import { ChevronRight, Play } from 'lucide-react'
 import Link from 'next/link'
-import { DramaCard } from '@/components/seo/drama-card'
+import { HomeFeaturedCard } from '@/components/home-featured-card'
 import { JsonLd } from '@/components/seo/json-ld'
 import type { GenreSummary } from '@/lib/catalog'
 import type { Drama } from '@/lib/dramas'
@@ -65,8 +65,8 @@ export function HomeSeo({
         {totalDramas
           ? `Over ${totalDramas.toLocaleString('en-US')} short drama series are ready to watch. `
           : ''}
-        Open any title for its synopsis, episode list and similar stories, then tap Watch Now to
-        start episode 1 and pick up right where you left off next time.
+        Tap any poster to start episode 1 straight away and pick up right where you left off next
+        time.
       </p>
 
       <div className="mt-5 flex flex-wrap gap-2.5">
@@ -94,13 +94,17 @@ export function HomeSeo({
             Featured short dramas
           </h2>
           <p className="mt-2 text-[13.5px] leading-relaxed text-muted-foreground">
-            A hand-picked look at standout series on Rebel Dramas right now. Tap a poster for the
-            full synopsis, episode list and related dramas.
+            A hand-picked look at standout series on Rebel Dramas right now. Tap a poster to start
+            watching episode 1.
           </p>
           <ul className="mt-4 grid grid-cols-2 gap-x-3 gap-y-4">
             {featured.map((drama, index) => (
               <li key={drama.id}>
-                <DramaCard drama={drama} priority={index < 2} sizes="(max-width: 430px) 45vw, 200px" />
+                <HomeFeaturedCard
+                  drama={drama}
+                  priority={index < 2}
+                  sizes="(max-width: 430px) 45vw, 200px"
+                />
               </li>
             ))}
           </ul>
