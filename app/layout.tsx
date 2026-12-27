@@ -48,6 +48,11 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
     title: 'Rebel Dramas',
   },
+  verification: {
+    other: {
+      'tiktok-developers-site-verification': 'qMlOHlJm8AE3egv4onh4L4FwInYZzvpu',
+    },
+  },
 }
 
 export const viewport: Viewport = {
