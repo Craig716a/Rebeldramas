@@ -3,6 +3,7 @@ import { db } from './db'
 import { dramas, rewardEvents, viewerDramas, viewers } from './db/schema'
 import { DRAMA_ID_PATTERN, MAX_PROGRESS_SECONDS } from './dramas'
 import type { DramaPreference, ViewerAction, ViewerState } from './types'
+import { isComplimentaryVip } from './vip'
 
 export const VIEWER_COOKIE = 'reelora_vid'
 
@@ -52,7 +53,7 @@ function toState(
       subtitles: viewer.subtitles,
       soundOn: viewer.soundOn,
       notifications: viewer.notifications,
-      vip: viewer.vip,
+      vip: viewer.vip || isComplimentaryVip(viewer.id),
       language: viewer.language,
     },
     preferences: preferenceMap,
@@ -85,6 +86,16 @@ export async function getViewerState(viewerId: string): Promise<ViewerState | nu
   ])
 
   return toState(viewer, preferences, rewards)
+}
+
+export async function isViewerAdFree(viewerId: string): Promise<boolean> {
+  if (isComplimentaryVip(viewerId)) return true
+  const [viewer] = await db
+    .select({ vip: viewers.vip })
+    .from(viewers)
+    .where(eq(viewers.id, viewerId))
+    .limit(1)
+  return viewer?.vip === true
 }
 
 async function requireDrama(value: unknown) {

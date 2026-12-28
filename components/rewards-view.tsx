@@ -72,7 +72,7 @@ export function RewardsView() {
   async function claim(kind: ClaimKind) {
     if (busy) return
     setBusy(kind)
-    if (kind === 'login') {
+    if (kind === 'login' || profile.vip) {
       void grant(kind)
       return
     }

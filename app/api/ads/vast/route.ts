@@ -1,4 +1,6 @@
+import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
+import { VIEWER_COOKIE, isViewerAdFree, isViewerId } from '@/lib/state'
 
 const DEFAULT_TAG_URL =
   'https://nautical-hand.com/dqmKF.zSdxGsNkv/Z-G/Uq/ieAm/9UuzZQUalskgP_TIc/3uNtzbg/5COJTkc/tINrz_cK3/OFTnAUwiMeQu'
@@ -8,6 +10,16 @@ const TAG_TIMEOUT_MS = 6_000
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  try {
+    const jar = await cookies()
+    const viewerId = jar.get(VIEWER_COOKIE)?.value
+    if (isViewerId(viewerId) && (await isViewerAdFree(viewerId))) {
+      return new NextResponse(null, { status: 204 })
+    }
+  } catch (error) {
+    console.error('[v0] Ad-free eligibility check failed:', error)
+  }
+
   const tagUrl = process.env.HILLTOP_ADS_VAST_URL || DEFAULT_TAG_URL
 
   try {
