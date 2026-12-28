@@ -37,6 +37,7 @@ export type ViewerProfile = {
   soundOn: boolean
   notifications: boolean
   vip: boolean
+  adFree: boolean
   language: string
 }
 
@@ -78,6 +79,7 @@ export const DEFAULT_PROFILE: ViewerProfile = {
   soundOn: true,
   notifications: true,
   vip: false,
+  adFree: false,
   language: 'English',
 }
 

@@ -11,7 +11,6 @@ type VipSheetProps = {
 
 const PERKS = [
   'Every episode unlocked instantly',
-  'No ads between episodes',
   'New drops before anyone else',
   'Save unlimited dramas to My List',
 ]

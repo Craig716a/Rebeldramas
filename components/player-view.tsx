@@ -149,13 +149,13 @@ export function PlayerView({
   const mountedRef = useRef(true)
   const adGateRef = useRef(false)
   const pendingNextRef = useRef<PendingSwitch>(null)
-  const adFreeRef = useRef(state.profile.vip)
+  const adFreeRef = useRef(state.profile.adFree)
 
   onExitRef.current = onExit
   onNextDramaRef.current = onNextDrama
   mutedRef.current = muted
   episodesOpenRef.current = episodesOpen
-  adFreeRef.current = state.profile.vip
+  adFreeRef.current = state.profile.adFree
 
   useEffect(() => {
     mountedRef.current = true

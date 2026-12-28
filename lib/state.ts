@@ -54,6 +54,7 @@ function toState(
       soundOn: viewer.soundOn,
       notifications: viewer.notifications,
       vip: viewer.vip || isComplimentaryVip(viewer.id),
+      adFree: isComplimentaryVip(viewer.id),
       language: viewer.language,
     },
     preferences: preferenceMap,
@@ -86,16 +87,6 @@ export async function getViewerState(viewerId: string): Promise<ViewerState | nu
   ])
 
   return toState(viewer, preferences, rewards)
-}
-
-export async function isViewerAdFree(viewerId: string): Promise<boolean> {
-  if (isComplimentaryVip(viewerId)) return true
-  const [viewer] = await db
-    .select({ vip: viewers.vip })
-    .from(viewers)
-    .where(eq(viewers.id, viewerId))
-    .limit(1)
-  return viewer?.vip === true
 }
 
 async function requireDrama(value: unknown) {

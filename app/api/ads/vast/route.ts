@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
-import { VIEWER_COOKIE, isViewerAdFree, isViewerId } from '@/lib/state'
+import { VIEWER_COOKIE, isViewerId } from '@/lib/state'
+import { isComplimentaryVip } from '@/lib/vip'
 
 const DEFAULT_TAG_URL =
   'https://nautical-hand.com/dqmKF.zSdxGsNkv/Z-G/Uq/ieAm/9UuzZQUalskgP_TIc/3uNtzbg/5COJTkc/tINrz_cK3/OFTnAUwiMeQu'
@@ -13,7 +14,7 @@ export async function GET() {
   try {
     const jar = await cookies()
     const viewerId = jar.get(VIEWER_COOKIE)?.value
-    if (isViewerId(viewerId) && (await isViewerAdFree(viewerId))) {
+    if (isViewerId(viewerId) && isComplimentaryVip(viewerId)) {
       return new NextResponse(null, { status: 204 })
     }
   } catch (error) {
