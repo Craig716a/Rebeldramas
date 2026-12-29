@@ -1,10 +1,14 @@
 import crypto from 'node:crypto'
 
 /**
- * Ad creatives, beacons and click links are served through this app's own
- * origin. Browser ad filters block the ad network's hosts, which stops the
- * creative from loading and drops the impression beacons that bill for it.
- * Signed tokens let the proxy fetch only URLs this server handed out.
+ * Ad creatives and click links are routed through this app's own origin so
+ * browser ad filters don't stop the video from loading. Signed tokens let the
+ * proxy fetch only URLs this server handed out.
+ *
+ * Impression and tracking beacons are deliberately NOT proxied: HilltopAds
+ * only counts an impression when the beacon comes from the visitor's own
+ * browser/IP. Fetching those from the server datacenter gets filtered as
+ * invalid traffic and never records.
  */
 const SECRET = crypto
   .createHash('sha256')
@@ -40,7 +44,7 @@ export function verifyAdTarget(token: string | null): string | null {
   }
 }
 
-type AdProxyKind = 'media' | 'track' | 'click'
+type AdProxyKind = 'media' | 'click'
 
 function proxyPath(kind: AdProxyKind, target: string): string {
   return `/api/ads/${kind}?t=${encodeURIComponent(signAdTarget(target))}`
@@ -48,15 +52,11 @@ function proxyPath(kind: AdProxyKind, target: string): string {
 
 const VAST_TAG_ROLES: Record<string, AdProxyKind> = {
   MediaFile: 'media',
-  Impression: 'track',
-  Tracking: 'track',
-  ClickTracking: 'track',
   ClickThrough: 'click',
-  Error: 'track',
 }
 
 const VAST_URL_TAGS =
-  /<(MediaFile|Impression|Tracking|ClickTracking|ClickThrough|Error)(\s[^>]*)?>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))\s*<\/\1>/g
+  /<(MediaFile|ClickThrough)(\s[^>]*)?>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))\s*<\/\1>/g
 
 /**
  * Rewrites every URL in a VAST response to a same-origin proxy URL so the

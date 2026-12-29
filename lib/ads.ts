@@ -10,6 +10,7 @@ export type VastAd = {
 }
 
 const VAST_ENDPOINT = '/api/ads/vast'
+const VAST_TAG_ENDPOINT = '/api/ads/tag'
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
 const DEFAULT_SKIP_AFTER_SECONDS = 5
@@ -112,7 +113,56 @@ export function parseVast(xml: string): VastAd | null {
   return null
 }
 
-async function fetchVastXmlOnce(): Promise<string | null> {
+let tagUrlPromise: Promise<string | null> | null = null
+
+function loadVastTagUrl(): Promise<string | null> {
+  if (!tagUrlPromise) {
+    tagUrlPromise = fetch(VAST_TAG_ENDPOINT, { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload: { tagUrl?: unknown } | null) =>
+        typeof payload?.tagUrl === 'string' && payload.tagUrl ? payload.tagUrl : null,
+      )
+      .catch(() => {
+        tagUrlPromise = null
+        return null
+      })
+  }
+  return tagUrlPromise
+}
+
+/**
+ * The tag is requested straight from the visitor's browser so HilltopAds sees
+ * their real IP and attributes the impression to them. The tag endpoint sends
+ * `Access-Control-Allow-Origin: *`, so a CORS fetch can read the XML.
+ */
+async function fetchDirectVastXmlOnce(): Promise<string | null> {
+  const tagUrl = await loadVastTagUrl()
+  if (!tagUrl) return null
+
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
+  try {
+    const response = await fetch(tagUrl, {
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { Accept: 'application/xml, text/xml, */*' },
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      response.body?.cancel().catch(() => {})
+      return null
+    }
+    const xml = await response.text()
+    return xml.includes('<VAST') ? xml : null
+  } catch {
+    return null
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+async function fetchVastXmlFromServerOnce(): Promise<string | null> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
 
@@ -130,14 +180,28 @@ async function fetchVastXmlOnce(): Promise<string | null> {
   }
 }
 
+function hasInlineAd(xml: string | null): xml is string {
+  return Boolean(xml && xml.includes('<VAST') && /<InLine[\s>]/i.test(xml))
+}
+
 /**
- * Ad tags rotate creatives per request, so an empty or failed response is
- * often followed by a fill. Retry before falling back to no ad.
+ * Prefer a browser-side tag request for clean impression attribution. If the
+ * visitor's ad blocker or network stops it, fall back to the first-party VAST
+ * proxy so the creative still plays (media and click-through stay proxied).
+ * Ad tags rotate creatives per request, so retry before falling back to no ad.
  */
 async function fetchVastXml(): Promise<string | null> {
   for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
-    const xml = await fetchVastXmlOnce()
-    if (xml && xml.includes('<VAST')) return xml
+    const xml = await fetchDirectVastXmlOnce()
+    if (hasInlineAd(xml)) return xml
+    if (attempt < VAST_ATTEMPTS - 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250))
+    }
+  }
+
+  for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
+    const xml = await fetchVastXmlFromServerOnce()
+    if (hasInlineAd(xml)) return xml
     if (attempt < VAST_ATTEMPTS - 1) {
       await new Promise((resolve) => window.setTimeout(resolve, 250))
     }
@@ -163,17 +227,6 @@ const pendingPixels = new Set<HTMLImageElement>()
 
 function expandMacros(rawUrl: string, errorCode?: string): string {
   const cacheBuster = `${Date.now()}${Math.floor(Math.random() * 1000)}`
-  try {
-    const url = new URL(rawUrl, window.location.origin)
-    if (url.origin === window.location.origin && url.pathname === '/api/ads/track') {
-      // The beacon proxy expands ad macros server-side from these values.
-      url.searchParams.set('cb', cacheBuster)
-      if (errorCode) url.searchParams.set('code', errorCode)
-      return url.toString()
-    }
-  } catch {
-    // Fall through to plain macro replacement for non-proxied URLs.
-  }
   let url = rawUrl
   if (errorCode) url = url.replace(/\[ERRORCODE\]|%5BERRORCODE%5D/gi, errorCode)
   return url
@@ -182,7 +235,12 @@ function expandMacros(rawUrl: string, errorCode?: string): string {
     .replace(/\[TIMESTAMP\]|%5BTIMESTAMP%5D/gi, String(Date.now()))
 }
 
-function trackWithImage(url: string) {
+function track(url: string) {
+  if (typeof window === 'undefined') return
+  // HilltopAds counts an impression only when the beacon is requested by the
+  // visitor's own browser (their IP, cookies and headers). A plain image
+  // beacon behaves like a classic VAST pixel and still fires when the ad
+  // overlay unmounts right after playback begins.
   const pixel = new Image()
   // Keep a reference until the request settles; mobile WebKit/Blink can
   // collect an unreferenced Image and cancel its in-flight request.
@@ -196,30 +254,11 @@ function trackWithImage(url: string) {
   pixel.src = url
 }
 
-function track(url: string) {
-  if (typeof window === 'undefined') return
-  try {
-    // keepalive lets the GET finish even if the ad unmounts or the next
-    // episode starts loading immediately after playback begins.
-    void fetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      credentials: 'same-origin',
-      keepalive: true,
-    }).catch(() => {
-      console.log('[v0] Ad pixel fetch failed, retrying as image:', url)
-      trackWithImage(url)
-    })
-  } catch {
-    trackWithImage(url)
-  }
-}
-
 function ping(label: string, urls: string[], errorCode?: string) {
   for (const raw of urls) {
     try {
       const url = expandMacros(raw, errorCode)
-      console.log(`[v0] Ad tracking pixel fired (${label}):`, url)
+      console.log(`[v0] Ad beacon fired (${label}):`, url)
       track(url)
     } catch {
       // Tracking beacons are best-effort and must never interrupt playback.
