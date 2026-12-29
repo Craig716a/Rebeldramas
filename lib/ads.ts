@@ -135,12 +135,59 @@ export async function fetchEpisodeInterstitialAd(): Promise<VastAd | null> {
   }
 }
 
-function ping(urls: string[], errorCode?: string) {
+const PIXEL_LIFETIME_MS = 15_000
+const pendingPixels = new Set<HTMLImageElement>()
+
+function expandMacros(rawUrl: string, errorCode?: string): string {
+  const cacheBuster = `${Date.now()}${Math.floor(Math.random() * 1000)}`
+  let url = rawUrl
+  if (errorCode) url = url.replace(/\[ERRORCODE\]|%5BERRORCODE%5D/gi, errorCode)
+  return url
+    .replace(/\[CACHEBUSTING\]|%5BCACHEBUSTING%5D/gi, cacheBuster)
+    .replace(/\[RANDOM\]|%5BRANDOM%5D/gi, cacheBuster)
+    .replace(/\[TIMESTAMP\]|%5BTIMESTAMP%5D/gi, String(Date.now()))
+}
+
+function trackWithImage(url: string) {
+  const pixel = new Image()
+  // Keep a reference until the request settles; mobile WebKit/Blink can
+  // collect an unreferenced Image and cancel its in-flight request.
+  pendingPixels.add(pixel)
+  const release = () => {
+    pendingPixels.delete(pixel)
+  }
+  pixel.onload = release
+  pixel.onerror = release
+  window.setTimeout(release, PIXEL_LIFETIME_MS)
+  pixel.src = url
+}
+
+function track(url: string) {
+  if (typeof window === 'undefined') return
+  try {
+    // keepalive lets the GET finish even if the ad unmounts or the next
+    // episode starts loading immediately after playback begins.
+    void fetch(url, {
+      method: 'GET',
+      mode: 'no-cors',
+      cache: 'no-store',
+      credentials: 'omit',
+      keepalive: true,
+    }).catch(() => {
+      console.log('[v0] Ad pixel fetch failed, retrying as image:', url)
+      trackWithImage(url)
+    })
+  } catch {
+    trackWithImage(url)
+  }
+}
+
+function ping(label: string, urls: string[], errorCode?: string) {
   for (const raw of urls) {
-    const url = errorCode ? raw.replace('[ERRORCODE]', errorCode) : raw
     try {
-      const pixel = new Image()
-      pixel.src = url
+      const url = expandMacros(raw, errorCode)
+      console.log(`[v0] Ad tracking pixel fired (${label}):`, url)
+      track(url)
     } catch {
       // Tracking beacons are best-effort and must never interrupt playback.
     }
@@ -148,13 +195,13 @@ function ping(urls: string[], errorCode?: string) {
 }
 
 export function reportAdImpression(ad: VastAd) {
-  ping(ad.impressions)
+  ping('impression', ad.impressions)
 }
 
 export function reportAdEvent(ad: VastAd, event: string) {
-  ping(ad.tracking[event] ?? [])
+  ping(`event:${event}`, ad.tracking[event] ?? [])
 }
 
 export function reportAdError(ad: VastAd, code = '405') {
-  ping(ad.errors, code)
+  ping('error', ad.errors, code)
 }

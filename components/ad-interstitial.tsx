@@ -26,6 +26,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   onCloseRef.current = onClose
 
   const [started, setStarted] = useState(false)
+  const [mediaReady, setMediaReady] = useState(false)
   const [muted, setMuted] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(() =>
     Math.ceil(ad.skipAfterSeconds ?? 0),
@@ -76,7 +77,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
       close('failed')
     }, LOAD_TIMEOUT_MS)
     return () => window.clearTimeout(timer)
-  }, [ad, close])
+  }, [ad, close, mediaReady])
 
   useEffect(() => {
     if (!started) return
@@ -96,12 +97,17 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
     return () => window.clearInterval(timer)
   }, [skipAfterSeconds, started])
 
-  function handlePlaying() {
+  function handlePlaybackStarted() {
     if (startedRef.current) return
     startedRef.current = true
     setStarted(true)
     reportAdImpression(ad)
     reportAdEvent(ad, 'start')
+  }
+
+  function handleTimeUpdate() {
+    if (startedRef.current) return
+    if ((videoRef.current?.currentTime ?? 0) > 0) handlePlaybackStarted()
   }
 
   function handleEnded() {
@@ -158,7 +164,9 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
         src={ad.mediaUrl}
         playsInline
         preload="auto"
-        onPlaying={handlePlaying}
+        onPlaying={handlePlaybackStarted}
+        onTimeUpdate={handleTimeUpdate}
+        onLoadedData={() => setMediaReady(true)}
         onEnded={handleEnded}
         onError={handleError}
         className="absolute inset-0 size-full object-contain"
