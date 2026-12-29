@@ -13,7 +13,8 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "304d28efd2ce449dae599d35fea04024"
+      "id": "304d28efd2ce449dae599d35fea04024",
+      "remote": true
     }
   ],
   "previews": {
