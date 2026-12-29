@@ -78,7 +78,7 @@ export async function getViewerState(viewerId: string): Promise<ViewerState | nu
 
   const [preferences, rewards] = await Promise.all([
     getDb().select().from(viewerDramas).where(eq(viewerDramas.viewerId, viewerId)),
-    db
+    getDb()
       .select()
       .from(rewardEvents)
       .where(eq(rewardEvents.viewerId, viewerId))
@@ -93,7 +93,7 @@ async function requireDrama(value: unknown) {
   if (typeof value !== 'string' || !DRAMA_ID_PATTERN.test(value)) {
     throw new ActionError('That drama could not be found.')
   }
-  const [drama] = await db
+  const [drama] = await getDb()
     .select({ id: dramas.id, episodeCount: dramas.episodeCount })
     .from(dramas)
     .where(eq(dramas.id, value))
@@ -111,7 +111,7 @@ async function setFlag(
   const flag =
     action.type === 'drama/like' ? 'liked' : action.type === 'drama/save' ? 'saved' : 'following'
 
-  const [current] = await db
+  const [current] = await getDb()
     .select()
     .from(viewerDramas)
     .where(and(eq(viewerDramas.viewerId, viewerId), eq(viewerDramas.dramaId, dramaId)))
@@ -136,13 +136,13 @@ async function setFlag(
     current.following === false &&
     current.progressEpisode === 0
   ) {
-    await db
+    await getDb()
       .delete(viewerDramas)
       .where(and(eq(viewerDramas.viewerId, viewerId), eq(viewerDramas.dramaId, dramaId)))
     return
   }
 
-  await db
+  await getDb()
     .update(viewerDramas)
     .set(update)
     .where(and(eq(viewerDramas.viewerId, viewerId), eq(viewerDramas.dramaId, dramaId)))
@@ -165,7 +165,7 @@ async function updateProgress(
   }
 
   const now = new Date()
-  await db
+  await getDb()
     .insert(viewerDramas)
     .values({
       viewerId,
@@ -186,12 +186,12 @@ async function updateProgress(
 
 async function removeDrama(viewerId: string, action: { type: 'drama/remove'; dramaId: string }) {
   const { id: dramaId } = await requireDrama(action.dramaId)
-  await db
+  await getDb()
     .update(viewerDramas)
     .set({ liked: false, saved: false, following: false, updatedAt: new Date() })
     .where(and(eq(viewerDramas.viewerId, viewerId), eq(viewerDramas.dramaId, dramaId)))
 
-  await db
+  await getDb()
     .delete(viewerDramas)
     .where(
       and(
@@ -211,7 +211,7 @@ async function renameViewer(viewerId: string, name: unknown) {
   if (cleaned.length < 2 || cleaned.length > 24) {
     throw new ActionError('Nickname must be between 2 and 24 characters.')
   }
-  await db
+  await getDb()
     .update(viewers)
     .set({ displayName: cleaned, updatedAt: new Date() })
     .where(eq(viewers.id, viewerId))
@@ -230,7 +230,7 @@ async function updateLanguage(viewerId: string, language: unknown) {
   if (typeof language !== 'string' || !LANGUAGES.has(language)) {
     throw new ActionError('That language is not available yet.')
   }
-  await db
+  await getDb()
     .update(viewers)
     .set({ language, updatedAt: new Date() })
     .where(eq(viewers.id, viewerId))
