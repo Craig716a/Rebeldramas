@@ -38,7 +38,7 @@ function toDrama(row: DramaRow, tropeName?: string): Drama {
 async function tropeNamesByDrama(ids: string[]): Promise<Map<string, string[]>> {
   const map = new Map<string, string[]>()
   if (ids.length === 0) return map
-  const rows = await db
+  const rows = await getDb()
     .select({ dramaId: dramaTropes.dramaId, name: tropes.name })
     .from(dramaTropes)
     .innerJoin(tropes, eq(tropes.slug, dramaTropes.tropeSlug))
@@ -58,7 +58,7 @@ function escapeLike(value: string): string {
 }
 
 export async function listTropes(limit = 24): Promise<TropeOption[]> {
-  const rows = await db
+  const rows = await getDb()
     .select({ slug: tropes.slug, name: tropes.name, dramaCount: tropes.dramaCount })
     .from(tropes)
     .where(sql`${tropes.dramaCount} > 0`)
@@ -98,7 +98,7 @@ export async function listCatalog(params: ListParams): Promise<CatalogQueryResul
     filters.push(
       inArray(
         dramas.id,
-        db
+        getDb()
           .select({ id: dramaTropes.dramaId })
           .from(dramaTropes)
           .where(eq(dramaTropes.tropeSlug, params.trope)),
@@ -112,7 +112,7 @@ export async function listCatalog(params: ListParams): Promise<CatalogQueryResul
         ilike(dramas.title, pattern),
         inArray(
           dramas.id,
-          db
+          getDb()
             .select({ id: dramaTropes.dramaId })
             .from(dramaTropes)
             .innerJoin(tropes, eq(tropes.slug, dramaTropes.tropeSlug))
@@ -124,12 +124,12 @@ export async function listCatalog(params: ListParams): Promise<CatalogQueryResul
 
   const where = filters.length > 0 ? and(...filters) : undefined
 
-  const [{ count }] = await db
+  const [{ count }] = await getDb()
     .select({ count: sql<number>`count(*)::int` })
     .from(dramas)
     .where(where)
 
-  const rows = await db
+  const rows = await getDb()
     .select()
     .from(dramas)
     .where(where)
@@ -160,7 +160,7 @@ function genreWhere(genre: Genre) {
   if (genre.tropeSlugs.length === 0) return titleMatch
   const tropeMatch = inArray(
     dramas.id,
-    db
+    getDb()
       .select({ id: dramaTropes.dramaId })
       .from(dramaTropes)
       .where(inArray(dramaTropes.tropeSlug, genre.tropeSlugs)),
@@ -177,7 +177,7 @@ export async function listGenreDramas(
   const where = genreWhere(genre)
 
   const [{ count }] = await getDb().select({ count: sql<number>`count(*)::int` }).from(dramas).where(where)
-  const rows = await db
+  const rows = await getDb()
     .select()
     .from(dramas)
     .where(where)
@@ -222,7 +222,7 @@ export const getDramaPageData = cache(async (id: string): Promise<DramaPageData 
   const drama = await getDramaDetail(id)
   if (!drama) return null
 
-  const tropeRows = await db
+  const tropeRows = await getDb()
     .select({ slug: dramaTropes.tropeSlug, name: tropes.name })
     .from(dramaTropes)
     .innerJoin(tropes, eq(tropes.slug, dramaTropes.tropeSlug))
@@ -247,7 +247,7 @@ export async function listRelatedDramas(
   const picked = new Map<string, DramaRow>()
 
   if (tropeSlugs.length > 0) {
-    const rows = await db
+    const rows = await getDb()
       .select()
       .from(dramas)
       .where(
@@ -255,7 +255,7 @@ export async function listRelatedDramas(
           ne(dramas.id, dramaId),
           inArray(
             dramas.id,
-            db
+            getDb()
               .select({ id: dramaTropes.dramaId })
               .from(dramaTropes)
               .where(inArray(dramaTropes.tropeSlug, tropeSlugs)),
@@ -270,7 +270,7 @@ export async function listRelatedDramas(
   }
 
   if (picked.size < limit) {
-    const fallback = await db
+    const fallback = await getDb()
       .select()
       .from(dramas)
       .orderBy(asc(dramas.featuredRank))
@@ -349,7 +349,7 @@ export async function getDramaDetail(id: string): Promise<Drama | null> {
       if (parsed.synopsis) {
         synopsis = parsed.synopsis
         releaseDate = parsed.releaseDate ?? releaseDate
-        await db
+        await getDb()
           .update(dramas)
           .set({ synopsis, releaseDate })
           .where(eq(dramas.id, id))
@@ -437,7 +437,7 @@ export async function ensureEpisodes(
   dramaId: string,
   refresh = false,
 ): Promise<EpisodeRow[] | null> {
-  const [row] = await db
+  const [row] = await getDb()
     .select({
       id: dramas.id,
       sourceId: dramas.sourceId,
@@ -448,14 +448,14 @@ export async function ensureEpisodes(
     .limit(1)
   if (!row) return null
 
-  const cached = await db
+  const cached = await getDb()
     .select({ number: dramaEpisodes.number, host: dramaEpisodes.host, url: dramaEpisodes.url })
     .from(dramaEpisodes)
     .where(eq(dramaEpisodes.dramaId, dramaId))
     .orderBy(asc(dramaEpisodes.number))
 
   if (!refresh && cached.length >= row.episodeCount && cached.length > 0) {
-    const [stamp] = await db
+    const [stamp] = await getDb()
       .select({ fetchedAt: sql<string | Date | null>`max(${dramaEpisodes.fetchedAt})` })
       .from(dramaEpisodes)
       .where(eq(dramaEpisodes.dramaId, dramaId))
