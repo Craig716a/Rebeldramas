@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server'
-import { fetchUpstreamMedia, isBlockedFromServer, rewritePlaylist, verifyHlsToken } from '@/lib/hls'
+import {
+  fetchUpstreamMedia,
+  isBlockedFromServer,
+  rewritePlaylistForPlayback,
+  verifyHlsToken,
+} from '@/lib/hls'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -53,7 +58,8 @@ export async function GET(request: Request) {
       if (!text.trimStart().startsWith('#EXTM3U')) {
         return NextResponse.json({ error: 'Stream unavailable.' }, { status: 502 })
       }
-      return new NextResponse(rewritePlaylist(text, target), {
+      const body = await rewritePlaylistForPlayback(text, target, new URL(request.url).origin)
+      return new NextResponse(body, {
         status: 200,
         headers: {
           'Content-Type': 'application/vnd.apple.mpegurl',
@@ -65,7 +71,7 @@ export async function GET(request: Request) {
     const headers = new Headers({
       'Content-Type': SEGMENT_TYPES[extension] ?? (upstreamType || 'application/octet-stream'),
       'Accept-Ranges': 'bytes',
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'public, max-age=3600, s-maxage=86400',
     })
     const length = upstream.headers.get('content-length')
     if (length) headers.set('Content-Length', length)

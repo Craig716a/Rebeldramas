@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
 import { ensureEpisodes } from '@/lib/catalog'
 import { DRAMA_ID_PATTERN } from '@/lib/dramas'
-import { absoluteUpstreamUrl, fetchUpstreamMedia, isBlockedFromServer, rewritePlaylist } from '@/lib/hls'
+import { absoluteUpstreamUrl, fetchUpstreamMedia, isBlockedFromServer, rewritePlaylistForPlayback } from '@/lib/hls'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 type PlaylistResult =
-  | { ok: true; body: string }
+  | { ok: true; body: string; playlistUrl: string }
   | { ok: false; status: 404 | 502; directUrl?: string }
 
 async function loadPlaylist(
@@ -34,11 +34,11 @@ async function loadPlaylist(
   const text = await upstream.text()
   if (!text.trimStart().startsWith('#EXTM3U')) return { ok: false, status: 502 }
 
-  return { ok: true, body: rewritePlaylist(text, playlistUrl) }
+  return { ok: true, body: text, playlistUrl }
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ dramaId: string; episode: string }> },
 ) {
   const { dramaId, episode: episodeParam } = await params
@@ -61,7 +61,12 @@ export async function GET(
       return NextResponse.json({ error: 'Episode unavailable.' }, { status: result.status })
     }
 
-    return new NextResponse(result.body, {
+    const url = new URL(request.url)
+    const body = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
+      forceProxy: url.searchParams.get('proxy') === '1',
+    })
+
+    return new NextResponse(body, {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',

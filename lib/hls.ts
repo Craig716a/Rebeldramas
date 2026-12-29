@@ -110,25 +110,87 @@ function proxyUrl(absolute: string): string {
   return `/api/hls/stream?t=${encodeURIComponent(signHlsUrl(absolute))}`
 }
 
-export function rewritePlaylist(text: string, baseUrl: string): string {
+function resolveAgainst(url: string, baseUrl: string): string | null {
+  try {
+    return new URL(url, baseUrl).toString()
+  } catch {
+    return null
+  }
+}
+
+export function rewritePlaylist(text: string, baseUrl: string, { direct = false } = {}): string {
   const lines = text.split(/\r?\n/)
   const output = lines.map((line) => {
     const trimmed = line.trim()
     if (!trimmed) return line
     if (trimmed.startsWith('#')) {
       return line.replace(/URI="([^"]+)"/g, (_, uri: string) => {
-        try {
-          return `URI="${proxyUrl(new URL(uri, baseUrl).toString())}"`
-        } catch {
-          return `URI="${uri}"`
-        }
+        const absolute = resolveAgainst(uri, baseUrl)
+        if (!absolute) return `URI="${uri}"`
+        return `URI="${direct ? absolute : proxyUrl(absolute)}"`
       })
     }
-    try {
-      return proxyUrl(new URL(trimmed, baseUrl).toString())
-    } catch {
-      return line
-    }
+    const absolute = resolveAgainst(trimmed, baseUrl)
+    if (!absolute) return line
+    return direct ? absolute : proxyUrl(absolute)
   })
   return output.join('\n')
+}
+
+function firstPlaylistUri(text: string, baseUrl: string): string | null {
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    return resolveAgainst(trimmed, baseUrl)
+  }
+  return null
+}
+
+const DIRECT_CACHE_TTL_MS = 10 * 60 * 1000
+const directHostCache = new Map<string, { direct: boolean; checkedAt: number }>()
+
+/**
+ * Segments are ~500 KB each, so proxying them makes every minute watched count
+ * against function egress (Fast Origin Transfer). When a mirror allows
+ * cross-origin reads from a viewer's browser, the playlist hands out the
+ * mirror's own URLs so segment bytes go mirror -> browser directly.
+ */
+export async function canStreamDirectly(sampleUrl: string, appOrigin: string): Promise<boolean> {
+  let host: string
+  try {
+    host = new URL(sampleUrl).host
+  } catch {
+    return false
+  }
+  const cached = directHostCache.get(host)
+  if (cached && Date.now() - cached.checkedAt < DIRECT_CACHE_TTL_MS) return cached.direct
+
+  let direct = false
+  try {
+    const response = await fetch(sampleUrl, {
+      headers: { ...CDN_HEADERS, Origin: appOrigin, Referer: `${appOrigin}/`, Range: 'bytes=0-1' },
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
+    })
+    const allowed = response.headers.get('access-control-allow-origin')
+    response.body?.cancel().catch(() => {})
+    const reachable = response.status === 200 || response.status === 206
+    direct = reachable && (allowed === '*' || allowed === appOrigin)
+  } catch {
+    direct = false
+  }
+  directHostCache.set(host, { direct, checkedAt: Date.now() })
+  return direct
+}
+
+export async function rewritePlaylistForPlayback(
+  text: string,
+  baseUrl: string,
+  appOrigin: string,
+  { forceProxy = false } = {},
+): Promise<string> {
+  if (forceProxy) return rewritePlaylist(text, baseUrl)
+  const sample = firstPlaylistUri(text, baseUrl)
+  const direct = sample ? await canStreamDirectly(sample, appOrigin) : false
+  return rewritePlaylist(text, baseUrl, { direct })
 }

@@ -44,9 +44,22 @@ export function useHls(
       startFragPrefetch: true,
     })
     let recoveries = 0
+    let proxyRetry = false
+    // Episode playlists normally point at mirror URLs the browser fetches itself.
+    // If that path fails, reload the playlist asking the server to proxy segments.
+    const proxiedSrc =
+      src.startsWith('/api/hls/') && !src.startsWith('/api/hls/stream') && !src.includes('proxy=1')
+        ? `${src}${src.includes('?') ? '&' : '?'}proxy=1`
+        : null
 
     hls.on(Hls.Events.ERROR, (_event, data) => {
       if (!data.fatal) return
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !proxyRetry && proxiedSrc) {
+        proxyRetry = true
+        recoveries = 0
+        hls.loadSource(proxiedSrc)
+        return
+      }
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR && recoveries < 2) {
         recoveries += 1
         hls.startLoad()
