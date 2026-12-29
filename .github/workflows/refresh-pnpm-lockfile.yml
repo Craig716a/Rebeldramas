@@ -1,0 +1,42 @@
+name: Refresh pnpm lockfile
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/refresh-pnpm-lockfile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Cloudflare setup branch
+        uses: actions/checkout@v4
+        with:
+          ref: cloudflare-setup
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.10.0
+      - name: Regenerate lockfile
+        run: pnpm install --no-frozen-lockfile
+      - name: Commit updated lockfile
+        run: |
+          if git diff --quiet -- pnpm-lock.yaml; then
+            echo "pnpm-lock.yaml is already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pnpm-lock.yaml
+          git commit -m "Update pnpm lockfile for Cloudflare dependencies"
+          git push origin HEAD:cloudflare-setup
