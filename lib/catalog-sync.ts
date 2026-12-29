@@ -1,6 +1,6 @@
 import { inArray, sql } from 'drizzle-orm'
 import { seedMissingEpisodes } from './catalog'
-import { db } from './db'
+import { getDb } from './db'
 import { dramas } from './db/schema'
 
 const ORIGIN = 'https://dramabee.app'
@@ -84,7 +84,7 @@ async function fetchNewPage(page: number, timeoutMs: number): Promise<string> {
 
 function ensureSyncStateTable(): Promise<void> {
   schemaReady ??= (async () => {
-    await db.execute(sql`
+    await getDb().execute(sql`
       CREATE TABLE IF NOT EXISTS catalog_sync_state (
         id integer PRIMARY KEY,
         last_checked_at timestamptz,
@@ -92,7 +92,7 @@ function ensureSyncStateTable(): Promise<void> {
         last_error text
       )
     `)
-    await db.execute(
+    await getDb().execute(
       sql`INSERT INTO catalog_sync_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`,
     )
   })().catch((error) => {
@@ -104,7 +104,7 @@ function ensureSyncStateTable(): Promise<void> {
 
 async function claimSyncSlot(): Promise<boolean> {
   await ensureSyncStateTable()
-  const result = await db.execute(sql`
+  const result = await getDb().execute(sql`
     UPDATE catalog_sync_state
     SET last_checked_at = now(), last_error = NULL
     WHERE id = 1
@@ -121,7 +121,7 @@ async function recordFailure(error: unknown): Promise<void> {
   const message = error instanceof Error ? error.message : String(error)
   try {
     await ensureSyncStateTable()
-    await db.execute(
+    await getDb().execute(
       sql`UPDATE catalog_sync_state SET last_error = ${message.slice(0, 500)} WHERE id = 1`,
     )
   } catch {
@@ -132,7 +132,7 @@ async function recordFailure(error: unknown): Promise<void> {
 async function applyEpisodeUpdates(updates: Array<{ id: string; episodeCount: number }>) {
   for (let offset = 0; offset < updates.length; offset += UPDATE_CHUNK) {
     const chunk = updates.slice(offset, offset + UPDATE_CHUNK)
-    await db.execute(sql`
+    await getDb().execute(sql`
       UPDATE dramas AS d
       SET episode_count = u.episode_count
       FROM (
@@ -147,7 +147,7 @@ async function applyEpisodeUpdates(updates: Array<{ id: string; episodeCount: nu
 }
 
 async function insertNewDramas(cards: UpstreamCard[]) {
-  await db.transaction(async (tx) => {
+  await getDb().transaction(async (tx) => {
     await tx.execute(sql`UPDATE dramas SET featured_rank = featured_rank + ${cards.length}`)
     for (let offset = 0; offset < cards.length; offset += INSERT_CHUNK) {
       const chunk = cards.slice(offset, offset + INSERT_CHUNK)
@@ -239,7 +239,7 @@ async function runSyncPass(
     }
   }
 
-  await db.execute(sql`
+  await getDb().execute(sql`
     UPDATE catalog_sync_state
     SET last_new_at = CASE WHEN ${newCards.length} > 0 THEN now() ELSE last_new_at END,
         last_error = NULL
@@ -287,7 +287,7 @@ export async function refreshCatalogIfStale(): Promise<CatalogSyncResult | null>
 export async function syncCatalogNow(): Promise<CatalogSyncResult> {
   if (inFlight) return inFlight
   await ensureSyncStateTable()
-  const claim = await db.execute(sql`
+  const claim = await getDb().execute(sql`
     UPDATE catalog_sync_state
     SET last_checked_at = now(), last_error = NULL
     WHERE id = 1
