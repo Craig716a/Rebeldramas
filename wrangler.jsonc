@@ -1,11 +1,35 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rebeldramas",
-  "main": ".open-next/worker.js",
+  "main": "worker.ts",
   "compatibility_date": "2026-12-29",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "304d28efd2ce449dae599d35fea04024"
+    }
+  ],
+  "previews": {
+    "hyperdrive": [
+      {
+        "binding": "HYPERDRIVE",
+        "id": "304d28efd2ce449dae599d35fea04024"
+      }
+    ]
+  },
+  "triggers": {
+    "crons": [
+      "0 6 * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true
   }
 }
