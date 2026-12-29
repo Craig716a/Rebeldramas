@@ -34,7 +34,7 @@ jobs:
       - name: Verify frozen lockfile install
         run: pnpm install --frozen-lockfile
       - name: Build Cloudflare Worker
-        run: pnpm run build
+        run: pnpm exec opennextjs-cloudflare build
       - name: Commit updated lockfile
         run: |
           if git diff --quiet -- pnpm-lock.yaml; then
