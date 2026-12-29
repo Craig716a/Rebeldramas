@@ -2,6 +2,13 @@ name: Refresh pnpm lockfile
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - cloudflare-setup
+    paths:
+      - '.github/workflows/refresh-pnpm-lockfile.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
 
 permissions:
   contents: write
