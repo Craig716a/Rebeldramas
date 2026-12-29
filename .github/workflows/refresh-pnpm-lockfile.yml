@@ -12,6 +12,9 @@ on:
       - 'next.config.mjs'
       - 'wrangler.jsonc'
       - 'lib/catalog-sync.ts'
+      - 'lib/catalog.ts'
+      - 'lib/state.ts'
+      - 'worker.ts'
 
 permissions:
   contents: write
@@ -38,6 +41,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build Cloudflare Worker
         run: pnpm exec opennextjs-cloudflare build
+      - name: Validate Wrangler Worker bundle
+        run: pnpm exec wrangler deploy --dry-run
       - name: Commit updated lockfile
         run: |
           if git diff --quiet -- pnpm-lock.yaml; then
