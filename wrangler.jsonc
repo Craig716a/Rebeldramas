@@ -16,6 +16,14 @@
       "id": "304d28efd2ce449dae599d35fea04024"
     }
   ],
+  "previews": {
+    "hyperdrive": [
+      {
+        "binding": "HYPERDRIVE",
+        "id": "304d28efd2ce449dae599d35fea04024"
+      }
+    ]
+  },
   "triggers": {
     "crons": [
       "0 6 * * *"
