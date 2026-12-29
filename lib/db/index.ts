@@ -22,7 +22,7 @@ export const getDb = cache(() => {
 
   try {
     const { env } = getCloudflareContext()
-    const hyperdrive = (env as CloudflareDatabaseEnv).HYPERDRIVE
+    const hyperdrive = (env as unknown as CloudflareDatabaseEnv).HYPERDRIVE
     if (hyperdrive?.connectionString) {
       connectionString = hyperdrive.connectionString
     }
