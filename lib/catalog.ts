@@ -1,6 +1,6 @@
 import { cache } from 'react'
 import { and, asc, eq, gt, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm'
-import { db } from './db'
+import { getDb } from './db'
 import { dramaEpisodes, dramas, dramaTropes, tropes } from './db/schema'
 import type { Drama } from './dramas'
 import { GENRES, type Genre } from './genres'
@@ -82,7 +82,7 @@ export async function listCatalog(params: ListParams): Promise<CatalogQueryResul
 
   if (params.ids && params.ids.length > 0) {
     const ids = params.ids.slice(0, 60)
-    const rows = await db.select().from(dramas).where(inArray(dramas.id, ids))
+    const rows = await getDb().select().from(dramas).where(inArray(dramas.id, ids))
     const withTropes = await tropeNamesByDrama(rows.map((row) => row.id))
     const byId = new Map(rows.map((row) => [row.id, row]))
     const ordered = ids
@@ -176,7 +176,7 @@ export async function listGenreDramas(
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 36), 1), 60)
   const where = genreWhere(genre)
 
-  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(dramas).where(where)
+  const [{ count }] = await getDb().select({ count: sql<number>`count(*)::int` }).from(dramas).where(where)
   const rows = await db
     .select()
     .from(dramas)
@@ -196,7 +196,7 @@ export async function listGenreDramas(
 }
 
 export async function countGenreDramas(genre: Genre): Promise<number> {
-  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(dramas).where(genreWhere(genre))
+  const [{ count }] = await getDb().select({ count: sql<number>`count(*)::int` }).from(dramas).where(genreWhere(genre))
   return count
 }
 
@@ -287,7 +287,7 @@ export async function listRelatedDramas(
 }
 
 export async function listDramaSitemapEntries(): Promise<Array<{ id: string; syncedAt: Date }>> {
-  return db.select({ id: dramas.id, syncedAt: dramas.syncedAt }).from(dramas).orderBy(asc(dramas.featuredRank))
+  return getDb().select({ id: dramas.id, syncedAt: dramas.syncedAt }).from(dramas).orderBy(asc(dramas.featuredRank))
 }
 
 async function fetchUpstream(path: string, accept: string): Promise<Response | null> {
@@ -335,7 +335,7 @@ function parseSynopsis(html: string): { synopsis: string | null; releaseDate: Da
 }
 
 export async function getDramaDetail(id: string): Promise<Drama | null> {
-  const [row] = await db.select().from(dramas).where(eq(dramas.id, id)).limit(1)
+  const [row] = await getDb().select().from(dramas).where(eq(dramas.id, id)).limit(1)
   if (!row) return null
 
   let synopsis = row.synopsis
@@ -413,7 +413,7 @@ async function loadUpstreamEpisodes(sourceId: number): Promise<EpisodeRow[]> {
 }
 
 async function storeEpisodes(dramaId: string, rows: EpisodeRow[]): Promise<void> {
-  await db.transaction(async (tx) => {
+  await getDb().transaction(async (tx) => {
     for (let offset = 0; offset < rows.length; offset += EPISODE_CHUNK) {
       await tx
         .insert(dramaEpisodes)
@@ -477,7 +477,7 @@ export async function ensureEpisodes(
  * release arrives with its full episode list instead of waiting for a first play.
  */
 export async function seedMissingEpisodes(limit = 24, budgetMs = 6000): Promise<number> {
-  const result = await db.execute(sql`
+  const result = await getDb().execute(sql`
     SELECT d.id, d.source_id
     FROM dramas d
     LEFT JOIN drama_episodes e ON e.drama_id = d.id
