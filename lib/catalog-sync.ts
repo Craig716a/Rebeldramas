@@ -20,7 +20,7 @@ const UPDATE_CHUNK = 200
 const INSERT_CHUNK = 200
 
 const CARD_PATTERN =
-  /<article class="card" data-id="(\d+)" data-eps="(\d+)">\s*<a href="\/drama\/([^"]+)">\s*<div class="poster"><img src="([^"]+)" alt="([^"]*)"\/g
+  /<article class="card" data-id="(\d+)" data-eps="(\d+)">\s*<a href="\/drama\/([^"]+)">\s*<div class="poster"><img src="([^"]+)" alt="([^"]*)"/g
 
 type UpstreamCard = {
   id: string
