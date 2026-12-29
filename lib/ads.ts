@@ -10,8 +10,12 @@ export type VastAd = {
 }
 
 const VAST_ENDPOINT = '/api/ads/vast'
-const VAST_REQUEST_TIMEOUT_MS = 8_000
+const VAST_REQUEST_TIMEOUT_MS = 7_000
+const VAST_ATTEMPTS = 2
 const DEFAULT_SKIP_AFTER_SECONDS = 5
+// The creative streams through our own server, so a mid-bitrate MP4 keeps the
+// ad crisp on phones without burning function egress on a 1080p file.
+const TARGET_AD_BITRATE = 1_200
 
 function firstText(scope: Element, tagName: string): string | null {
   const value = scope.getElementsByTagName(tagName)[0]?.textContent?.trim()
@@ -39,27 +43,28 @@ function parseVideoTime(raw: string | null, durationSeconds = 0): number | null 
   return parts.reduce((total, part) => total * 60 + part, 0)
 }
 
-function mediaScore(node: Element): number {
-  const type = (node.getAttribute('type') ?? '').toLowerCase()
-  const bitrate = Number.parseFloat(node.getAttribute('bitrate') ?? '') || 0
-  return (type.includes('mp4') ? 1_000_000 : 0) + bitrate
-}
-
 function pickMediaFile(linear: Element): { url: string; type: string } | null {
-  const candidates = Array.from(linear.getElementsByTagName('MediaFile'))
+  const parsed = Array.from(linear.getElementsByTagName('MediaFile'))
     .map((node) => ({
       url: node.textContent?.trim() ?? '',
       type: (node.getAttribute('type') ?? '').toLowerCase(),
-      score: mediaScore(node),
+      bitrate: Number.parseFloat(node.getAttribute('bitrate') ?? '') || 0,
     }))
     .filter(
       (candidate) =>
         candidate.url && (candidate.type.includes('mp4') || candidate.type.includes('webm')),
     )
-    .sort((a, b) => b.score - a.score)
+  if (parsed.length === 0) return null
 
-  if (candidates.length === 0) return null
-  return { url: candidates[0].url, type: candidates[0].type }
+  const candidates = parsed.filter((candidate) => candidate.type.includes('mp4'))
+  if (candidates.length === 0) {
+    return { url: parsed[0].url, type: parsed[0].type }
+  }
+
+  const closest = [...candidates].sort(
+    (a, b) => Math.abs(a.bitrate - TARGET_AD_BITRATE) - Math.abs(b.bitrate - TARGET_AD_BITRATE),
+  )[0]
+  return { url: closest.url, type: closest.type }
 }
 
 function readLinearAd(inline: Element): VastAd | null {
@@ -107,12 +112,15 @@ export function parseVast(xml: string): VastAd | null {
   return null
 }
 
-async function fetchVastXml(): Promise<string | null> {
+async function fetchVastXmlOnce(): Promise<string | null> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
 
   try {
-    const response = await fetch(VAST_ENDPOINT, { cache: 'no-store', signal: controller.signal })
+    const response = await fetch(`${VAST_ENDPOINT}?_=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
     if (!response.ok) return null
     return await response.text()
   } catch {
@@ -120,6 +128,21 @@ async function fetchVastXml(): Promise<string | null> {
   } finally {
     window.clearTimeout(timer)
   }
+}
+
+/**
+ * Ad tags rotate creatives per request, so an empty or failed response is
+ * often followed by a fill. Retry before falling back to no ad.
+ */
+async function fetchVastXml(): Promise<string | null> {
+  for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
+    const xml = await fetchVastXmlOnce()
+    if (xml && xml.includes('<VAST')) return xml
+    if (attempt < VAST_ATTEMPTS - 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250))
+    }
+  }
+  return null
 }
 
 export async function fetchEpisodeInterstitialAd(): Promise<VastAd | null> {
@@ -140,6 +163,17 @@ const pendingPixels = new Set<HTMLImageElement>()
 
 function expandMacros(rawUrl: string, errorCode?: string): string {
   const cacheBuster = `${Date.now()}${Math.floor(Math.random() * 1000)}`
+  try {
+    const url = new URL(rawUrl, window.location.origin)
+    if (url.origin === window.location.origin && url.pathname === '/api/ads/track') {
+      // The beacon proxy expands ad macros server-side from these values.
+      url.searchParams.set('cb', cacheBuster)
+      if (errorCode) url.searchParams.set('code', errorCode)
+      return url.toString()
+    }
+  } catch {
+    // Fall through to plain macro replacement for non-proxied URLs.
+  }
   let url = rawUrl
   if (errorCode) url = url.replace(/\[ERRORCODE\]|%5BERRORCODE%5D/gi, errorCode)
   return url
@@ -169,9 +203,8 @@ function track(url: string) {
     // episode starts loading immediately after playback begins.
     void fetch(url, {
       method: 'GET',
-      mode: 'no-cors',
       cache: 'no-store',
-      credentials: 'omit',
+      credentials: 'same-origin',
       keepalive: true,
     }).catch(() => {
       console.log('[v0] Ad pixel fetch failed, retrying as image:', url)

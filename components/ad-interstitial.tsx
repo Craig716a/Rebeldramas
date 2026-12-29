@@ -17,6 +17,7 @@ type AdInterstitialProps = {
 }
 
 const LOAD_TIMEOUT_MS = 15_000
+const MAX_MEDIA_RETRIES = 2
 
 export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -27,6 +28,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
 
   const [started, setStarted] = useState(false)
   const [mediaReady, setMediaReady] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
   const [muted, setMuted] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(() =>
     Math.ceil(ad.skipAfterSeconds ?? 0),
@@ -77,7 +79,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
       close('failed')
     }, LOAD_TIMEOUT_MS)
     return () => window.clearTimeout(timer)
-  }, [ad, close, mediaReady])
+  }, [ad, close, mediaReady, retryCount])
 
   useEffect(() => {
     if (!started) return
@@ -116,6 +118,21 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   }
 
   function handleError() {
+    const video = videoRef.current
+    if (video && retryCount < MAX_MEDIA_RETRIES) {
+      const next = retryCount + 1
+      setRetryCount(next)
+      setMediaReady(false)
+      const separator = ad.mediaUrl.includes('?') ? '&' : '?'
+      video.src = `${ad.mediaUrl}${separator}retry=${next}`
+      video.muted = muted
+      void video.play().catch(() => {
+        video.muted = true
+        setMuted(true)
+        void video.play().catch(() => {})
+      })
+      return
+    }
     reportAdError(ad, '405')
     close('failed')
   }

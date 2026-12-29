@@ -72,7 +72,7 @@ export function RewardsView() {
   async function claim(kind: ClaimKind) {
     if (busy) return
     setBusy(kind)
-    if (kind === 'login' || profile.adFree) {
+    if (profile.adFree) {
       void grant(kind)
       return
     }
@@ -327,7 +327,7 @@ export function RewardsView() {
                 <h3 className="text-[13.5px] font-semibold text-foreground">Login Reward</h3>
                 <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-muted-foreground">
                   <Coins className="size-3 text-gold" aria-hidden="true" />
-                  +80 coins · once per day
+                  +80 coins · once per day · after an ad
                 </p>
               </div>
               <button

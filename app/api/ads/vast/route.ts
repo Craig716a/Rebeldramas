@@ -1,14 +1,36 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
+import { rewriteVastUrls } from '@/lib/ad-links'
 import { VIEWER_COOKIE, isViewerId } from '@/lib/state'
 import { isComplimentaryVip } from '@/lib/vip'
 
 const DEFAULT_TAG_URL =
   'https://nautical-hand.com/dqmKF.zSdxGsNkv/Z-G/Uq/ieAm/9UuzZQUalskgP_TIc/3uNtzbg/5COJTkc/tINrz_cK3/OFTnAUwiMeQu'
 
-const TAG_TIMEOUT_MS = 6_000
+const TAG_TIMEOUT_MS = 5_000
+const TAG_ATTEMPTS = 2
 
 export const dynamic = 'force-dynamic'
+
+async function requestVast(tagUrl: string, attempt: number): Promise<string | null> {
+  const url = attempt === 0 ? tagUrl : `${tagUrl}${tagUrl.includes('?') ? '&' : '?'}_=${Date.now()}`
+  try {
+    const response = await fetch(url, {
+      cache: 'no-store',
+      headers: { Accept: 'application/xml, text/xml, */*' },
+      signal: AbortSignal.timeout(TAG_TIMEOUT_MS),
+    })
+    if (!response.ok) {
+      response.body?.cancel().catch(() => {})
+      return null
+    }
+    const xml = await response.text()
+    return xml.includes('<VAST') ? xml : null
+  } catch (error) {
+    console.error('[v0] HilltopAds VAST tag request failed:', attempt, error)
+    return null
+  }
+}
 
 export async function GET() {
   try {
@@ -23,26 +45,17 @@ export async function GET() {
 
   const tagUrl = process.env.HILLTOP_ADS_VAST_URL || DEFAULT_TAG_URL
 
-  try {
-    const response = await fetch(tagUrl, {
-      cache: 'no-store',
-      headers: { Accept: 'application/xml, text/xml, */*' },
-      signal: AbortSignal.timeout(TAG_TIMEOUT_MS),
-    })
-    if (!response.ok) return new NextResponse(null, { status: 204 })
-
-    const xml = await response.text()
-    if (!xml.includes('<VAST')) return new NextResponse(null, { status: 204 })
-
-    return new NextResponse(xml, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/xml; charset=utf-8',
-        'Cache-Control': 'no-store',
-      },
-    })
-  } catch (error) {
-    console.error('[v0] HilltopAds VAST tag request failed:', error)
-    return new NextResponse(null, { status: 204 })
+  let xml: string | null = null
+  for (let attempt = 0; attempt < TAG_ATTEMPTS && !xml; attempt += 1) {
+    xml = await requestVast(tagUrl, attempt)
   }
+  if (!xml) return new NextResponse(null, { status: 204 })
+
+  return new NextResponse(rewriteVastUrls(xml), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  })
 }
