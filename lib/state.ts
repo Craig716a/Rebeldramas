@@ -1,5 +1,5 @@
 import { and, desc, eq } from 'drizzle-orm'
-import { db } from './db'
+import { getDb } from './db'
 import { dramas, rewardEvents, viewerDramas, viewers } from './db/schema'
 import { DRAMA_ID_PATTERN, MAX_PROGRESS_SECONDS } from './dramas'
 import type { DramaPreference, ViewerAction, ViewerState } from './types'
@@ -69,15 +69,15 @@ function toState(
 }
 
 export async function ensureViewer(viewerId: string): Promise<void> {
-  await db.insert(viewers).values({ id: viewerId }).onConflictDoNothing()
+  await getDb().insert(viewers).values({ id: viewerId }).onConflictDoNothing()
 }
 
 export async function getViewerState(viewerId: string): Promise<ViewerState | null> {
-  const [viewer] = await db.select().from(viewers).where(eq(viewers.id, viewerId)).limit(1)
+  const [viewer] = await getDb().select().from(viewers).where(eq(viewers.id, viewerId)).limit(1)
   if (!viewer) return null
 
   const [preferences, rewards] = await Promise.all([
-    db.select().from(viewerDramas).where(eq(viewerDramas.viewerId, viewerId)),
+    getDb().select().from(viewerDramas).where(eq(viewerDramas.viewerId, viewerId)),
     db
       .select()
       .from(rewardEvents)
@@ -120,7 +120,7 @@ async function setFlag(
   const now = new Date()
   if (!current) {
     if (!value) return
-    await db.insert(viewerDramas).values({ viewerId, dramaId, [flag]: true, updatedAt: now })
+    await getDb().insert(viewerDramas).values({ viewerId, dramaId, [flag]: true, updatedAt: now })
     return
   }
 
@@ -223,7 +223,7 @@ async function updateSetting(viewerId: string, key: unknown, value: unknown) {
   }
   const update: Partial<typeof viewers.$inferInsert> = { updatedAt: new Date() }
   update[key as 'autoplay' | 'subtitles' | 'soundOn' | 'notifications'] = value
-  await db.update(viewers).set(update).where(eq(viewers.id, viewerId))
+  await getDb().update(viewers).set(update).where(eq(viewers.id, viewerId))
 }
 
 async function updateLanguage(viewerId: string, language: unknown) {
@@ -237,13 +237,13 @@ async function updateLanguage(viewerId: string, language: unknown) {
 }
 
 async function activateVip(viewerId: string) {
-  await db.update(viewers).set({ vip: true, updatedAt: new Date() }).where(eq(viewers.id, viewerId))
+  await getDb().update(viewers).set({ vip: true, updatedAt: new Date() }).where(eq(viewers.id, viewerId))
 }
 
 type RewardKind = 'bonus' | 'ad' | 'login'
 
 async function claimReward(viewerId: string, kind: RewardKind) {
-  await db.transaction(async (tx) => {
+  await getDb().transaction(async (tx) => {
     const [viewer] = await tx
       .select()
       .from(viewers)
