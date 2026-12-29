@@ -10,6 +10,12 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "304d28efd2ce449dae599d35fea04024"
+    }
+  ],
   "observability": {
     "enabled": true
   }
