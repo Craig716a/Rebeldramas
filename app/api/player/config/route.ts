@@ -9,7 +9,7 @@ const DEFAULT_TAG_URL =
 // would otherwise prevent the browser from learning the VAST tag URL.
 export async function GET() {
   return NextResponse.json(
-    { tagUrl: process.env.HILLTOP_ADS_VAST_URL || DEFAULT_TAG_URL },
+    { tagUrl: DEFAULT_TAG_URL },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 }
