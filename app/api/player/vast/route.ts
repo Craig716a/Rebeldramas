@@ -9,7 +9,7 @@ const MAX_WRAPPERS = 6
 
 function extractTag(xml: string, tag: string): string[] {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return [...xml.matchAll(new RegExp(`<${escaped}(?:\\s[^>]*)?>[\\s\\S]*?<\\/${escaped}>`, 'gi'))]
+  return [...xml.matchAll(new RegExp(`<${escaped}(?:\\s[^>]*)?>[\s\S]*?<\/${escaped}>`, 'gi'))]
     .map((match) => match[0])
 }
 
@@ -57,7 +57,7 @@ export async function GET() {
       }
 
       if (inherited.length) {
-        const inlineClose = xml.search(/<\\/InLine\\s*>/i)
+        const inlineClose = xml.search(/<\\/InLine\s*>/i)
         if (inlineClose >= 0) {
           const merged = xml.slice(0, inlineClose) + inherited.join('') + xml.slice(inlineClose)
           return new NextResponse(merged, {
