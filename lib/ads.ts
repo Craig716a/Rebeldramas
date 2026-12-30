@@ -10,7 +10,6 @@ export type VastAd = {
   tracking: Record<string, string[]>
 }
 
-const CONFIG_ENDPOINT = '/api/player/config'
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
 const TARGET_AD_BITRATE = 1_200
@@ -111,23 +110,6 @@ export function parseVast(xml: string): VastAd | null {
     if (ad) return ad
   }
   return null
-}
-
-let configPromise: Promise<string | null> | null = null
-
-function loadVastTagUrl(): Promise<string | null> {
-  if (!configPromise) {
-    configPromise = fetch(CONFIG_ENDPOINT, { cache: 'no-store' })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((payload: { tagUrl?: unknown } | null) =>
-        typeof payload?.tagUrl === 'string' && payload.tagUrl ? payload.tagUrl : null,
-      )
-      .catch(() => {
-        configPromise = null
-        return null
-      })
-  }
-  return configPromise
 }
 
 type TagOutcome = { kind: 'xml'; xml: string; inherited: Partial<Pick<VastAd, 'impressions' | 'errors' | 'clickTracking' | 'tracking'>> } | { kind: 'empty' } | { kind: 'blocked' }
