@@ -17,7 +17,7 @@ function wrapperUrl(xml: string): string | null {
   const pattern = new RegExp('<(?:VASTAdTagURI|VASTAdTagURL)(?:\\s[^>]*)?>([\\s\\S]*?)</(?:VASTAdTagURI|VASTAdTagURL)>', 'i')
   const match = xml.match(pattern)
   if (!match) return null
-  return match[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, '').trim()
+  return match[1].replaceAll('<![CDATA[', '').replaceAll(']]>', '').trim()
 }
 
 async function fetchXml(url: string): Promise<string> {
