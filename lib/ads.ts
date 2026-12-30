@@ -52,7 +52,7 @@ function pickMediaFile(linear: Element): { url: string; type: string } | null {
       if (!candidate.url) return false
       if (candidate.type.includes('mp4') || candidate.type.includes('webm')) return true
       // Some VAST tags omit the MIME type while still providing a direct MP4 URL.
-      return !candidate.type && /\\.mp4(?:$|[?#])/i.test(candidate.url)
+      return !candidate.type && /\.mp4(?:$|[?#])/i.test(candidate.url)
     })
   if (parsed.length === 0) return null
 
