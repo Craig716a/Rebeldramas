@@ -211,7 +211,7 @@ async function fetchDirectVastXmlOnce(): Promise<TagOutcome> {
       window.clearTimeout(timer)
     }
 
-    if (!/<VAST[\\s>]/i.test(xml)) return { kind: 'empty' }
+    if (!xml.includes('<VAST')) return { kind: 'empty' }
     const target = wrapperTarget(xml)
     if (!target) return { kind: 'xml', xml, inherited }
     inherited = mergeInherited(inherited, target.inherited)
