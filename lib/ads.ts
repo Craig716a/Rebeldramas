@@ -10,6 +10,8 @@ export type VastAd = {
   tracking: Record<string, string[]>
 }
 
+const AD_TAG_URL = 'https://s.magsrv.com/v1/vast.php?idzone=6156332'
+const MAX_WRAPPERS = 6
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
 const TARGET_AD_BITRATE = 1_200
@@ -19,10 +21,32 @@ function firstText(scope: Element, tagName: string): string | null {
   return value ? value : null
 }
 
-function allTexts(scope: Element, tagName: string): string[] {
+function allTexts(scope: Element | Document, tagName: string): string[] {
   return Array.from(scope.getElementsByTagName(tagName))
     .map((node) => node.textContent?.trim() ?? '')
     .filter(Boolean)
+}
+
+function readTracking(scope: Element | Document): Record<string, string[]> {
+  const tracking: Record<string, string[]> = {}
+  for (const node of Array.from(scope.getElementsByTagName('Tracking'))) {
+    const event = node.getAttribute('event')
+    const url = node.textContent?.trim()
+    if (!event || !url) continue
+    ;(tracking[event] ??= []).push(url)
+  }
+  return tracking
+}
+
+function mergeTracking(
+  first: Record<string, string[]>,
+  second: Record<string, string[]>,
+): Record<string, string[]> {
+  const merged: Record<string, string[]> = { ...first }
+  for (const [event, urls] of Object.entries(second)) {
+    merged[event] = [...(merged[event] ?? []), ...urls]
+  }
+  return merged
 }
 
 function parseVideoTime(raw: string | null, durationSeconds = 0): number | null {
@@ -76,14 +100,6 @@ function readLinearAd(inline: Element): VastAd | null {
     // declare one, this ad is not skippable.
     const skipAfterSeconds = parseVideoTime(linear.getAttribute('skipoffset'), durationSeconds)
 
-    const tracking: Record<string, string[]> = {}
-    for (const node of Array.from(linear.getElementsByTagName('Tracking'))) {
-      const event = node.getAttribute('event')
-      const url = node.textContent?.trim()
-      if (!event || !url) continue
-      ;(tracking[event] ??= []).push(url)
-    }
-
     return {
       mediaUrl: media.url,
       mediaType: media.type,
@@ -93,17 +109,22 @@ function readLinearAd(inline: Element): VastAd | null {
       clickTracking: allTexts(linear, 'ClickTracking'),
       impressions: allTexts(inline, 'Impression'),
       errors: allTexts(inline, 'Error'),
-      tracking,
+      tracking: readTracking(linear),
     }
   }
   return null
 }
 
+function parseXml(xml: string): Document | null {
+  const document = new DOMParser().parseFromString(xml, 'text/xml')
+  return document.getElementsByTagName('parsererror').length > 0 ? null : document
+}
+
 export function parseVast(xml: string): VastAd | null {
   if (typeof DOMParser === 'undefined') return null
 
-  const document = new DOMParser().parseFromString(xml, 'text/xml')
-  if (document.getElementsByTagName('parsererror').length > 0) return null
+  const document = parseXml(xml)
+  if (!document) return null
 
   for (const inline of Array.from(document.getElementsByTagName('InLine'))) {
     const ad = readLinearAd(inline)
@@ -112,30 +133,73 @@ export function parseVast(xml: string): VastAd | null {
   return null
 }
 
-type TagOutcome = { kind: 'xml'; xml: string; inherited: Partial<Pick<VastAd, 'impressions' | 'errors' | 'clickTracking' | 'tracking'>> } | { kind: 'empty' } | { kind: 'blocked' }
+type Inherited = Pick<VastAd, 'impressions' | 'errors' | 'clickTracking' | 'tracking'>
 
-/**
- * VAST XML and wrapper requests use a same-origin endpoint so browser CORS
- * restrictions cannot silently suppress every ad. The actual media file is
- * still loaded directly by the visitor's video element.
- */
-async function fetchDirectVastXmlOnce(): Promise<TagOutcome> {
+type TagOutcome =
+  | { kind: 'xml'; xml: string; inherited: Inherited }
+  | { kind: 'empty' }
+  | { kind: 'blocked' }
+
+function emptyInherited(): Inherited {
+  return { impressions: [], errors: [], clickTracking: [], tracking: {} }
+}
+
+async function fetchText(url: string): Promise<string> {
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS * 2)
+  const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
   try {
-    const response = await fetch('/api/player/vast', {
+    const response = await fetch(url, {
       cache: 'no-store',
+      credentials: 'omit',
       signal: controller.signal,
-      headers: { Accept: 'application/xml, text/xml, */*' },
     })
-    if (!response.ok) return { kind: 'empty' }
-    const xml = await response.text()
-    if (!xml.includes('<VAST')) return { kind: 'empty' }
-    return { kind: 'xml', xml, inherited: {} }
-  } catch {
-    return controller.signal.aborted ? { kind: 'empty' } : { kind: 'blocked' }
+    if (!response.ok) throw new Error(`VAST request returned ${response.status}`)
+    return await response.text()
   } finally {
     window.clearTimeout(timer)
+  }
+}
+
+/**
+ * Requests the ad straight from the visitor's browser, so ExoClick sees their
+ * IP and device. Returns null if the browser cannot read the response (ad
+ * blocker, CORS, timeout), so the caller can use the server backup.
+ */
+async function fetchBrowserVast(): Promise<TagOutcome | null> {
+  const inherited = emptyInherited()
+  let url = AD_TAG_URL
+
+  try {
+    for (let depth = 0; depth < MAX_WRAPPERS; depth += 1) {
+      const xml = await fetchText(url)
+      if (!xml.includes('<VAST')) return null
+      const document = parseXml(xml)
+      if (!document) return null
+
+      const next =
+        allTexts(document, 'VASTAdTagURI')[0] ?? allTexts(document, 'VASTAdTagURL')[0]
+      if (!next) return { kind: 'xml', xml, inherited }
+
+      inherited.impressions.push(...allTexts(document, 'Impression'))
+      inherited.errors.push(...allTexts(document, 'Error'))
+      inherited.clickTracking.push(...allTexts(document, 'ClickTracking'))
+      inherited.tracking = mergeTracking(inherited.tracking, readTracking(document))
+      url = new URL(next, url).toString()
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+/** Backup: the same-origin endpoint, used only when the browser request fails. */
+async function fetchServerVast(): Promise<TagOutcome> {
+  try {
+    const xml = await fetchText('/api/player/vast')
+    if (!xml.includes('<VAST')) return { kind: 'empty' }
+    return { kind: 'xml', xml, inherited: emptyInherited() }
+  } catch {
+    return { kind: 'blocked' }
   }
 }
 
@@ -147,37 +211,29 @@ export type InterstitialAdResult =
 export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
   if (typeof window === 'undefined') return { status: 'empty' }
 
-  let reachedHilltop = false
+  let reachedProvider = false
   let sawBlocked = false
 
   for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
-    const outcome = await fetchDirectVastXmlOnce()
+    const outcome = (await fetchBrowserVast()) ?? (await fetchServerVast())
     if (outcome.kind === 'xml') {
-      reachedHilltop = true
-      try {
-        const ad = parseVast(outcome.xml)
-        if (ad) {
-          const inherited = outcome.inherited
-          const tracking: Record<string, string[]> = { ...inherited.tracking }
-          for (const [event, urls] of Object.entries(ad.tracking)) {
-            tracking[event] = [...(tracking[event] ?? []), ...urls]
-          }
-          return {
-            status: 'ad',
-            ad: {
-              ...ad,
-              impressions: [...inherited.impressions, ...ad.impressions],
-              errors: [...inherited.errors, ...ad.errors],
-              clickTracking: [...inherited.clickTracking, ...ad.clickTracking],
-              tracking,
-            },
-          }
+      reachedProvider = true
+      const ad = parseVast(outcome.xml)
+      if (ad) {
+        const { inherited } = outcome
+        return {
+          status: 'ad',
+          ad: {
+            ...ad,
+            impressions: [...inherited.impressions, ...ad.impressions],
+            errors: [...inherited.errors, ...ad.errors],
+            clickTracking: [...inherited.clickTracking, ...ad.clickTracking],
+            tracking: mergeTracking(inherited.tracking, ad.tracking),
+          },
         }
-      } catch {
-        // Malformed XML falls through to the retry below.
       }
     } else if (outcome.kind === 'empty') {
-      reachedHilltop = true
+      reachedProvider = true
     } else {
       sawBlocked = true
     }
@@ -186,7 +242,7 @@ export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
     }
   }
 
-  return !reachedHilltop && sawBlocked ? { status: 'blocked' } : { status: 'empty' }
+  return !reachedProvider && sawBlocked ? { status: 'blocked' } : { status: 'empty' }
 }
 
 const PIXEL_LIFETIME_MS = 15_000
@@ -204,10 +260,8 @@ function expandMacros(rawUrl: string, errorCode?: string): string {
 
 function track(url: string) {
   if (typeof window === 'undefined') return
-  // HilltopAds counts an impression only when the beacon is requested by the
-  // visitor's own browser (their IP, cookies and headers). A plain image
-  // beacon behaves like a classic VAST pixel and still fires when the ad
-  // overlay unmounts right after playback begins.
+  // Beacons come from the visitor's own browser. A plain image beacon still
+  // fires when the ad overlay unmounts right after playback begins.
   const pixel = new Image()
   // Keep a reference until the request settles; mobile WebKit/Blink can
   // collect an unreferenced Image and cancel its in-flight request.
