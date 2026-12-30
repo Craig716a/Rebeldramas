@@ -129,99 +129,46 @@ function loadVastTagUrl(): Promise<string | null> {
   return configPromise
 }
 
-type TagOutcome = { kind: 'xml'; xml: string; inherited: Partial<Pick<VastAd, 'impressions' | 'errors' | 'clickTracking' | 'tracking'>> } | { kind: 'empty' } | { kind: 'blocked' }
-
-function wrapperTarget(xml: string): { url: string; inherited: TagOutcome extends { kind: 'xml'; inherited: infer I } ? I : never } | null {
-  if (typeof DOMParser === 'undefined') return null
-  const document = new DOMParser().parseFromString(xml, 'text/xml')
-  if (document.getElementsByTagName('parsererror').length > 0) return null
-  const wrapper = document.getElementsByTagName('Wrapper')[0]
-  if (!wrapper) return null
-  const url = firstText(wrapper, 'VASTAdTagURI') ?? firstText(wrapper, 'VASTAdTagURL')
-  if (!url) return null
-  const tracking: Record<string, string[]> = {}
-  for (const node of Array.from(wrapper.getElementsByTagName('Tracking'))) {
-    const event = node.getAttribute('event')
-    const value = node.textContent?.trim()
-    if (event && value) (tracking[event] ??= []).push(value)
-  }
-  return {
-    url,
-    inherited: {
-      impressions: allTexts(wrapper, 'Impression'),
-      errors: allTexts(wrapper, 'Error'),
-      clickTracking: allTexts(wrapper, 'ClickTracking'),
-      tracking,
-    },
-  }
-}
-
-function mergeInherited(
-  outer: TagOutcome extends { kind: 'xml'; inherited: infer I } ? I : never,
-  inner: TagOutcome extends { kind: 'xml'; inherited: infer I } ? I : never,
-) {
-  const tracking: Record<string, string[]> = { ...(outer.tracking ?? {}) }
-  for (const [event, urls] of Object.entries(inner.tracking ?? {})) {
-    tracking[event] = [...(tracking[event] ?? []), ...urls]
-  }
-  return {
-    impressions: [...(outer.impressions ?? []), ...(inner.impressions ?? [])],
-    errors: [...(outer.errors ?? []), ...(inner.errors ?? [])],
-    clickTracking: [...(outer.clickTracking ?? []), ...(inner.clickTracking ?? [])],
-    tracking,
-  }
-}
+type TagOutcome = { kind: 'xml'; xml: string } | { kind: 'empty' } | { kind: 'blocked' }
 
 /**
- * Request the VAST tag in the visitor's browser. Resolve standard VAST wrappers
- * here as well: many ad servers return a Wrapper first and the playable InLine
- * creative from a second tag URL.
+ * The tag is requested straight from the visitor's browser so HilltopAds sees
+ * their real IP, cookies and headers. Ad requests and beacons must never pass
+ * through our servers: HilltopAds classifies datacenter-proxied traffic as
+ * fraud and refuses to pay for it. The config endpoint only hands out the tag
+ * URL itself.
  */
 async function fetchDirectVastXmlOnce(): Promise<TagOutcome> {
-  const initialUrl = await loadVastTagUrl()
-  if (!initialUrl) return { kind: 'empty' }
+  const tagUrl = await loadVastTagUrl()
+  if (!tagUrl) return { kind: 'empty' }
 
-  let nextUrl: string | null = initialUrl
-  let inherited: NonNullable<Extract<TagOutcome, { kind: 'xml' }>['inherited']> = {}
-  const visited = new Set<string>()
-
-  for (let depth = 0; depth < 6 && nextUrl; depth += 1) {
-    if (visited.has(nextUrl)) return { kind: 'empty' }
-    visited.add(nextUrl)
-
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
-    let xml = ''
-    try {
-      const response = await fetch(nextUrl, {
-        mode: 'cors',
-        credentials: 'omit',
-        cache: 'no-store',
-        headers: { Accept: 'application/xml, text/xml, */*' },
-        signal: controller.signal,
-      })
-      if (!response.ok) {
-        response.body?.cancel().catch(() => {})
-        return { kind: 'empty' }
-      }
-      xml = await response.text()
-    } catch {
-      return controller.signal.aborted ? { kind: 'empty' } : { kind: 'blocked' }
-    } finally {
-      window.clearTimeout(timer)
-    }
-
-    if (!xml.includes('<VAST')) return { kind: 'empty' }
-    const target = wrapperTarget(xml)
-    if (!target) return { kind: 'xml', xml, inherited }
-    inherited = mergeInherited(inherited, target.inherited)
-    try {
-      nextUrl = new URL(target.url, nextUrl).toString()
-    } catch {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
+  try {
+    const response = await fetch(tagUrl, {
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { Accept: 'application/xml, text/xml, */*' },
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      response.body?.cancel().catch(() => {})
       return { kind: 'empty' }
     }
+    const xml = await response.text()
+    return xml.includes('<VAST') ? { kind: 'xml', xml } : { kind: 'empty' }
+  } catch {
+    // A rejected fetch means the request never reached HilltopAds (ad blocker,
+    // DNS filter, offline). A local timeout is treated as a normal failure.
+    return controller.signal.aborted ? { kind: 'empty' } : { kind: 'blocked' }
+  } finally {
+    window.clearTimeout(timer)
   }
-  return { kind: 'empty' }
+}
+
+function hasInlineAd(xml: string): boolean {
+  return /<InLine[\s>]/i.test(xml)
 }
 
 export type InterstitialAdResult =
@@ -239,27 +186,13 @@ export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
     const outcome = await fetchDirectVastXmlOnce()
     if (outcome.kind === 'xml') {
       reachedHilltop = true
-      try {
-        const ad = parseVast(outcome.xml)
-        if (ad) {
-          const inherited = outcome.inherited
-          const tracking: Record<string, string[]> = { ...inherited.tracking }
-          for (const [event, urls] of Object.entries(ad.tracking)) {
-            tracking[event] = [...(tracking[event] ?? []), ...urls]
-          }
-          return {
-            status: 'ad',
-            ad: {
-              ...ad,
-              impressions: [...inherited.impressions, ...ad.impressions],
-              errors: [...inherited.errors, ...ad.errors],
-              clickTracking: [...inherited.clickTracking, ...ad.clickTracking],
-              tracking,
-            },
-          }
+      if (hasInlineAd(outcome.xml)) {
+        try {
+          const ad = parseVast(outcome.xml)
+          if (ad) return { status: 'ad', ad }
+        } catch {
+          // Malformed XML falls through to the retry below.
         }
-      } catch {
-        // Malformed XML falls through to the retry below.
       }
     } else if (outcome.kind === 'empty') {
       reachedHilltop = true
