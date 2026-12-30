@@ -129,7 +129,6 @@ export function PlayerView({
   const [speed, setSpeed] = useState(1)
   const [episodesOpen, setEpisodesOpen] = useState(false)
   const [videoError, setVideoError] = useState(false)
-  const [forceProxy, setForceProxy] = useState(false)
   const [ad, setAd] = useState<VastAd | null>(null)
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -150,14 +149,12 @@ export function PlayerView({
   const mountedRef = useRef(true)
   const adGateRef = useRef(false)
   const pendingNextRef = useRef<PendingSwitch>(null)
-  const forceProxyRef = useRef(false)
   const autoRetryRef = useRef(0)
 
   onExitRef.current = onExit
   onNextDramaRef.current = onNextDrama
   mutedRef.current = muted
   episodesOpenRef.current = episodesOpen
-  forceProxyRef.current = forceProxy
 
   useEffect(() => {
     mountedRef.current = true
@@ -166,13 +163,11 @@ export function PlayerView({
     }
   }, [])
 
-  // One silent retry through the server-side segment proxy before showing the
-  // error screen: most playback failures are a single stalled mirror segment.
+  // Retry the same direct-to-origin stream once before showing the error screen.
+  // Video segments must never be routed through Vercel.
   const failVideo = useCallback(() => {
     if (autoRetryRef.current < 1) {
       autoRetryRef.current += 1
-      forceProxyRef.current = true
-      setForceProxy(true)
       setBuffering(true)
       setPlaying(false)
       setToken((value) => value + 1)
@@ -183,7 +178,7 @@ export function PlayerView({
     setPlaying(false)
   }, [])
 
-  useHls(videoRef, `/api/hls/${drama.id}/${episode}${forceProxy ? '?proxy=1' : ''}`, {
+  useHls(videoRef, `/api/hls/${drama.id}/${episode}`, {
     version: token,
     onError: failVideo,
   })
@@ -250,8 +245,6 @@ export function PlayerView({
       setBuffering(true)
       setPlaying(false)
       autoRetryRef.current = 0
-      forceProxyRef.current = false
-      setForceProxy(false)
       setEpisode(next)
       episodeRef.current = next
       setToken((value) => value + 1)
@@ -476,8 +469,6 @@ export function PlayerView({
   function retryVideo() {
     pendingStartRef.current = timeRef.current
     autoRetryRef.current = 0
-    forceProxyRef.current = true
-    setForceProxy(true)
     setVideoError(false)
     setBuffering(true)
     setPlaying(false)
