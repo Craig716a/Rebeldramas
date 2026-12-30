@@ -150,7 +150,6 @@ export function PlayerView({
   const mountedRef = useRef(true)
   const adGateRef = useRef(false)
   const pendingNextRef = useRef<PendingSwitch>(null)
-  const adFreeRef = useRef(state.profile.adFree)
   const forceProxyRef = useRef(false)
   const autoRetryRef = useRef(0)
 
@@ -158,7 +157,6 @@ export function PlayerView({
   onNextDramaRef.current = onNextDrama
   mutedRef.current = muted
   episodesOpenRef.current = episodesOpen
-  adFreeRef.current = state.profile.adFree
   forceProxyRef.current = forceProxy
 
   useEffect(() => {
@@ -277,10 +275,6 @@ export function PlayerView({
   const switchWithAd = useCallback(
     (pending: PendingSwitch) => {
       if (!pending || adGateRef.current) return
-      if (adFreeRef.current) {
-        completeSwitch(pending)
-        return
-      }
       adGateRef.current = true
       pendingNextRef.current = pending
       videoRef.current?.pause()
