@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
 const DEFAULT_TAG_URL =
-  'https://nautical-hand.com/dqmKF.zSdxGsNkv/Z-G/Uq/ieAm/9UuzZQUalskgP_TIc/3uNtzbg/5COJTkc/tINrz_cK3/OFTnAUwiMeQu'
+  'https://nautical-hand.com/d/mfF/z.dXGGNhvMZqGfUp/xeEmb9NuiZpU/lOk/P/T_co4oMGDjEWz/NfjAElt/N/zUg/wOM/TAMT2BNVQL'
 
 export async function GET() {
   return NextResponse.json(
