@@ -51,3 +51,8 @@ The current `vercel.json` schedules `/api/cron/sync-catalog` daily at 06:00 UTC.
 - Keep the Vercel deployment and `rebeldramas.com` DNS unchanged during testing.
 - Do not run database migrations or overwrite Neon data for this hosting migration.
 - Only switch DNS after the Cloudflare preview passes the checks above.
+
+
+## Production deployment
+
+The Cloudflare Worker production branch is `cloudflare-setup`. Changes committed to this branch should trigger the connected Cloudflare build and deployment.
