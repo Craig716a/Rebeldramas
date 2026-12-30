@@ -9,14 +9,15 @@ const MAX_WRAPPERS = 6
 
 function extractTag(xml: string, tag: string): string[] {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return [...xml.matchAll(new RegExp(`<${escaped}(?:\\s[^>]*)?>[\s\S]*?<\/${escaped}>`, 'gi'))]
-    .map((match) => match[0])
+  const pattern = new RegExp('<' + escaped + '(?:\\s[^>]*)?>[\\s\\S]*?</' + escaped + '>', 'gi')
+  return [...xml.matchAll(pattern)].map((match) => match[0])
 }
 
 function wrapperUrl(xml: string): string | null {
-  const match = xml.match(/<(?:VASTAdTagURI|VASTAdTagURL)(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:VASTAdTagURI|VASTAdTagURL)>/i)
+  const pattern = new RegExp('<(?:VASTAdTagURI|VASTAdTagURL)(?:\\s[^>]*)?>([\\s\\S]*?)</(?:VASTAdTagURI|VASTAdTagURL)>', 'i')
+  const match = xml.match(pattern)
   if (!match) return null
-  return match[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim()
+  return match[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, '').trim()
 }
 
 async function fetchXml(url: string): Promise<string> {
@@ -28,7 +29,7 @@ async function fetchXml(url: string): Promise<string> {
       headers: { Accept: 'application/xml, text/xml, */*' },
       signal: controller.signal,
     })
-    if (!response.ok) throw new Error(`VAST request returned ${response.status}`)
+    if (!response.ok) throw new Error('VAST request returned ' + response.status)
     return await response.text()
   } finally {
     clearTimeout(timer)
@@ -40,36 +41,26 @@ export async function GET() {
     let url = TAG_URL
     const visited = new Set<string>()
     const inherited: string[] = []
-
     for (let depth = 0; depth < MAX_WRAPPERS; depth += 1) {
       if (visited.has(url)) throw new Error('VAST wrapper loop detected')
       visited.add(url)
       const xml = await fetchXml(url)
-      if (!/<VAST(?:\\s|>)/i.test(xml)) throw new Error('Ad provider returned no VAST document')
-
+      if (!xml.toUpperCase().includes('<VAST')) throw new Error('Ad provider returned no VAST document')
       const target = wrapperUrl(xml)
       if (target) {
-        for (const tag of ['Impression', 'Error', 'ClickTracking', 'Tracking']) {
-          inherited.push(...extractTag(xml, tag))
-        }
+        for (const tag of ['Impression', 'Error', 'ClickTracking', 'Tracking']) inherited.push(...extractTag(xml, tag))
         url = new URL(target, url).toString()
         continue
       }
-
       if (inherited.length) {
-        const inlineClose = xml.search(/<\\/InLine\s*>/i)
+        const inlineClose = xml.search(new RegExp('</InLine\\s*>', 'i'))
         if (inlineClose >= 0) {
           const merged = xml.slice(0, inlineClose) + inherited.join('') + xml.slice(inlineClose)
-          return new NextResponse(merged, {
-            headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' },
-          })
+          return new NextResponse(merged, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' } })
         }
       }
-      return new NextResponse(xml, {
-        headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' },
-      })
+      return new NextResponse(xml, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' } })
     }
-
     throw new Error('VAST wrapper limit exceeded')
   } catch (error) {
     const message = error instanceof Error ? error.message : 'VAST request failed'
