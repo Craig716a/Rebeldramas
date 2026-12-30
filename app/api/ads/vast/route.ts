@@ -1,8 +1,5 @@
-import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { rewriteVastUrls } from '@/lib/ad-links'
-import { VIEWER_COOKIE, isViewerId } from '@/lib/state'
-import { isComplimentaryVip } from '@/lib/vip'
 
 const DEFAULT_TAG_URL =
   'https://nautical-hand.com/d/mfF/z.dXGGNhvMZqGfUp/xeEmb9NuiZpU/lOk/P/T_co4oMGDjEWz/NfjAElt/N/zUg/wOM/TAMT2BNVQL'
@@ -33,15 +30,6 @@ async function requestVast(tagUrl: string, attempt: number): Promise<string | nu
 }
 
 export async function GET() {
-  try {
-    const jar = await cookies()
-    const viewerId = jar.get(VIEWER_COOKIE)?.value
-    if (isViewerId(viewerId) && isComplimentaryVip(viewerId)) {
-      return new NextResponse(null, { status: 204 })
-    }
-  } catch (error) {
-    console.error('[v0] Ad-free eligibility check failed:', error)
-  }
 
   const tagUrl = process.env.HILLTOP_ADS_VAST_URL || DEFAULT_TAG_URL
 
