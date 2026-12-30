@@ -15,6 +15,11 @@ on:
       - 'lib/catalog.ts'
       - 'lib/state.ts'
       - 'worker.ts'
+      - 'components/player-view.tsx'
+      - 'lib/ads.ts'
+      - 'lib/ad-links.ts'
+      - 'app/api/ads/**'
+      - 'app/api/player/config/route.ts'
 
 permissions:
   contents: write
@@ -43,6 +48,11 @@ jobs:
         run: pnpm exec opennextjs-cloudflare build
       - name: Validate Wrangler Worker bundle
         run: pnpm exec wrangler deploy --dry-run
+      - name: Deploy Cloudflare Worker
+        run: pnpm exec wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Commit updated lockfile
         run: |
           if git diff --quiet -- pnpm-lock.yaml; then
