@@ -131,6 +131,7 @@ export function PlayerView({
   const [videoError, setVideoError] = useState(false)
   const [forceProxy, setForceProxy] = useState(false)
   const [ad, setAd] = useState<VastAd | null>(null)
+  const [preRollDone, setPreRollDone] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const pendingStartRef = useRef(Math.max(0, initialSeconds))
@@ -150,6 +151,7 @@ export function PlayerView({
   const mountedRef = useRef(true)
   const adGateRef = useRef(false)
   const pendingNextRef = useRef<PendingSwitch>(null)
+  const preRollRef = useRef(false)
   const forceProxyRef = useRef(false)
   const autoRetryRef = useRef(0)
 
@@ -165,6 +167,31 @@ export function PlayerView({
       mountedRef.current = false
     }
   }, [])
+
+  // Pre-roll: ask HilltopAds for an ad before the episode loads so a visitor
+  // who just opens a drama sees one, not only when switching episodes.
+  const adFree = state.profile.adFree
+  useEffect(() => {
+    if (adFree) {
+      setPreRollDone(true)
+      return
+    }
+    let cancelled = false
+    adGateRef.current = true
+    void loadInterstitialAd().then((result) => {
+      if (cancelled || !mountedRef.current) return
+      if (result.status === 'ad') {
+        preRollRef.current = true
+        setAd(result.ad)
+        return
+      }
+      adGateRef.current = false
+      setPreRollDone(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [adFree])
 
   // One silent retry through the server-side segment proxy before showing the
   // error screen: most playback failures are a single stalled mirror segment.
@@ -185,6 +212,7 @@ export function PlayerView({
 
   useHls(videoRef, `/api/hls/${drama.id}/${episode}${forceProxy ? '?proxy=1' : ''}`, {
     version: token,
+    enabled: preRollDone,
     onError: failVideo,
   })
 
@@ -300,9 +328,14 @@ export function PlayerView({
   const finishAd = useCallback(
     (_reason: AdCloseReason) => {
       setAd(null)
+      adGateRef.current = false
+      if (preRollRef.current) {
+        preRollRef.current = false
+        setPreRollDone(true)
+        return
+      }
       const target = pendingNextRef.current
       pendingNextRef.current = null
-      adGateRef.current = false
       completeSwitch(target)
     },
     [completeSwitch],
