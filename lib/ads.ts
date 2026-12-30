@@ -132,97 +132,29 @@ function loadVastTagUrl(): Promise<string | null> {
 
 type TagOutcome = { kind: 'xml'; xml: string; inherited: Partial<Pick<VastAd, 'impressions' | 'errors' | 'clickTracking' | 'tracking'>> } | { kind: 'empty' } | { kind: 'blocked' }
 
-function wrapperTarget(xml: string): { url: string; inherited: TagOutcome extends { kind: 'xml'; inherited: infer I } ? I : never } | null {
-  if (typeof DOMParser === 'undefined') return null
-  const document = new DOMParser().parseFromString(xml, 'text/xml')
-  if (document.getElementsByTagName('parsererror').length > 0) return null
-  const wrapper = document.getElementsByTagName('Wrapper')[0]
-  if (!wrapper) return null
-  const url = firstText(wrapper, 'VASTAdTagURI') ?? firstText(wrapper, 'VASTAdTagURL')
-  if (!url) return null
-  const tracking: Record<string, string[]> = {}
-  for (const node of Array.from(wrapper.getElementsByTagName('Tracking'))) {
-    const event = node.getAttribute('event')
-    const value = node.textContent?.trim()
-    if (event && value) (tracking[event] ??= []).push(value)
-  }
-  return {
-    url,
-    inherited: {
-      impressions: allTexts(wrapper, 'Impression'),
-      errors: allTexts(wrapper, 'Error'),
-      clickTracking: allTexts(wrapper, 'ClickTracking'),
-      tracking,
-    },
-  }
-}
-
-function mergeInherited(
-  outer: TagOutcome extends { kind: 'xml'; inherited: infer I } ? I : never,
-  inner: TagOutcome extends { kind: 'xml'; inherited: infer I } ? I : never,
-) {
-  const tracking: Record<string, string[]> = { ...(outer.tracking ?? {}) }
-  for (const [event, urls] of Object.entries(inner.tracking ?? {})) {
-    tracking[event] = [...(tracking[event] ?? []), ...urls]
-  }
-  return {
-    impressions: [...(outer.impressions ?? []), ...(inner.impressions ?? [])],
-    errors: [...(outer.errors ?? []), ...(inner.errors ?? [])],
-    clickTracking: [...(outer.clickTracking ?? []), ...(inner.clickTracking ?? [])],
-    tracking,
-  }
-}
-
 /**
- * Request the VAST tag in the visitor's browser. Resolve standard VAST wrappers
- * here as well: many ad servers return a Wrapper first and the playable InLine
- * creative from a second tag URL.
+ * VAST XML and wrapper requests use a same-origin endpoint so browser CORS
+ * restrictions cannot silently suppress every ad. The actual media file is
+ * still loaded directly by the visitor's video element.
  */
 async function fetchDirectVastXmlOnce(): Promise<TagOutcome> {
-  const initialUrl = await loadVastTagUrl()
-  if (!initialUrl) return { kind: 'empty' }
-
-  let nextUrl: string | null = initialUrl
-  let inherited: NonNullable<Extract<TagOutcome, { kind: 'xml' }>['inherited']> = {}
-  const visited = new Set<string>()
-
-  for (let depth = 0; depth < 6 && nextUrl; depth += 1) {
-    if (visited.has(nextUrl)) return { kind: 'empty' }
-    visited.add(nextUrl)
-
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
-    let xml = ''
-    try {
-      const response = await fetch(nextUrl, {
-        mode: 'cors',
-        credentials: 'omit',
-        cache: 'no-store',
-        headers: { Accept: 'application/xml, text/xml, */*' },
-        signal: controller.signal,
-      })
-      if (!response.ok) {
-        response.body?.cancel().catch(() => {})
-        return { kind: 'empty' }
-      }
-      xml = await response.text()
-    } catch {
-      return controller.signal.aborted ? { kind: 'empty' } : { kind: 'blocked' }
-    } finally {
-      window.clearTimeout(timer)
-    }
-
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS * 2)
+  try {
+    const response = await fetch('/api/player/vast', {
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: { Accept: 'application/xml, text/xml, */*' },
+    })
+    if (!response.ok) return { kind: 'empty' }
+    const xml = await response.text()
     if (!xml.includes('<VAST')) return { kind: 'empty' }
-    const target = wrapperTarget(xml)
-    if (!target) return { kind: 'xml', xml, inherited }
-    inherited = mergeInherited(inherited, target.inherited)
-    try {
-      nextUrl = new URL(target.url, nextUrl).toString()
-    } catch {
-      return { kind: 'empty' }
-    }
+    return { kind: 'xml', xml, inherited: {} }
+  } catch {
+    return controller.signal.aborted ? { kind: 'empty' } : { kind: 'blocked' }
+  } finally {
+    window.clearTimeout(timer)
   }
-  return { kind: 'empty' }
 }
 
 export type InterstitialAdResult =
