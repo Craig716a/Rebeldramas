@@ -13,7 +13,7 @@ export type VastAd = {
 const CONFIG_ENDPOINT = '/api/player/config'
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
-const DEFAULT_SKIP_AFTER_SECONDS = 5
+const DEFAULT_SKIP_AFTER_SECONDS = 15
 const TARGET_AD_BITRATE = 1_200
 
 function firstText(scope: Element, tagName: string): string | null {
@@ -72,9 +72,9 @@ function readLinearAd(inline: Element): VastAd | null {
     if (!media) continue
 
     const durationSeconds = parseVideoTime(firstText(linear, 'Duration')) ?? 30
-    const skipAfterSeconds =
-      parseVideoTime(linear.getAttribute('skipoffset'), durationSeconds) ??
-      Math.min(durationSeconds, DEFAULT_SKIP_AFTER_SECONDS)
+    // Rebel Dramas uses a consistent 15-second skip delay for interstitials.
+    // Shorter ads become skippable when they finish.
+    const skipAfterSeconds = Math.min(durationSeconds, DEFAULT_SKIP_AFTER_SECONDS)
 
     const tracking: Record<string, string[]> = {}
     for (const node of Array.from(linear.getElementsByTagName('Tracking'))) {
