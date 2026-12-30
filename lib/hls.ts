@@ -129,5 +129,5 @@ export function rewritePlaylist(text: string, baseUrl: string): string {
  * rather than silently falling back to Vercel bandwidth.
  */
 export function rewritePlaylistForPlayback(text: string, baseUrl: string): string {
-  return rewritePlaylist(text, baseUrl, { direct: true })
+  return rewritePlaylist(text, baseUrl)
 }
