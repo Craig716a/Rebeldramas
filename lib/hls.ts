@@ -103,7 +103,7 @@ function resolveAgainst(url: string, baseUrl: string): string | null {
   }
 }
 
-export function rewritePlaylist(text: string, baseUrl: string, { direct = false } = {}): string {
+export function rewritePlaylist(text: string, baseUrl: string): string {
   const lines = text.split(/\r?\n/)
   const output = lines.map((line) => {
     const trimmed = line.trim()
@@ -112,12 +112,12 @@ export function rewritePlaylist(text: string, baseUrl: string, { direct = false 
       return line.replace(/URI="([^"]+)"/g, (_, uri: string) => {
         const absolute = resolveAgainst(uri, baseUrl)
         if (!absolute) return `URI="${uri}"`
-        return `URI="${direct ? absolute : proxyUrl(absolute)}"`
+        return `URI="${absolute}"`
       })
     }
     const absolute = resolveAgainst(trimmed, baseUrl)
     if (!absolute) return line
-    return direct ? absolute : proxyUrl(absolute)
+    return absolute
   })
   return output.join('\n')
 }
