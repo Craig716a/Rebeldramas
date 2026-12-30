@@ -207,32 +207,6 @@ export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
   return !reachedHilltop && sawBlocked ? { status: 'blocked' } : { status: 'empty' }
 }
 
-const AD_BLOCK_BAIT_CLASS = 'adsbox ad-banner ads ad-placement pub_300x250'
-
-/**
- * Cosmetic filters hide generic ad containers before any network request is
- * made. A hidden bait element means the visitor's blocker would also strip
- * the ad creatives and beacons, so the episode/reward gate must stay closed.
- */
-export function detectAdBlock(): boolean {
-  if (typeof document === 'undefined' || !document.body) return false
-  const bait = document.createElement('div')
-  bait.className = AD_BLOCK_BAIT_CLASS
-  bait.setAttribute('aria-hidden', 'true')
-  bait.style.cssText =
-    'position:absolute;left:-10000px;top:-10000px;width:300px;height:250px;pointer-events:none'
-  document.body.appendChild(bait)
-  const style = window.getComputedStyle(bait)
-  const hidden =
-    bait.offsetHeight === 0 ||
-    bait.offsetWidth === 0 ||
-    bait.offsetParent === null ||
-    style.display === 'none' ||
-    style.visibility === 'hidden'
-  bait.remove()
-  return hidden
-}
-
 const PIXEL_LIFETIME_MS = 15_000
 const pendingPixels = new Set<HTMLImageElement>()
 

@@ -12,11 +12,10 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AdBlockGate } from '@/components/ad-block-gate'
 import { AdInterstitial, type AdCloseReason } from '@/components/ad-interstitial'
 import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
-import { detectAdBlock, loadInterstitialAd, type VastAd } from '@/lib/ads'
+import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
 import { useHls } from '@/lib/use-hls'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
@@ -132,7 +131,6 @@ export function PlayerView({
   const [videoError, setVideoError] = useState(false)
   const [forceProxy, setForceProxy] = useState(false)
   const [ad, setAd] = useState<VastAd | null>(null)
-  const [adBlocked, setAdBlocked] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const pendingStartRef = useRef(Math.max(0, initialSeconds))
@@ -281,13 +279,6 @@ export function PlayerView({
         setAd(result.ad)
         return
       }
-      // A blocked tag or a hidden bait element means the visitor never gave
-      // HilltopAds a countable impression: keep the switch locked until ads
-      // are allowed rather than handing out the next episode for free.
-      if (result.status === 'blocked' || detectAdBlock()) {
-        setAdBlocked(true)
-        return
-      }
       adGateRef.current = false
       const target = pendingNextRef.current
       pendingNextRef.current = null
@@ -307,12 +298,8 @@ export function PlayerView({
   )
 
   const finishAd = useCallback(
-    (reason: AdCloseReason) => {
+    (_reason: AdCloseReason) => {
       setAd(null)
-      if (reason === 'failed' && detectAdBlock()) {
-        setAdBlocked(true)
-        return
-      }
       const target = pendingNextRef.current
       pendingNextRef.current = null
       adGateRef.current = false
@@ -320,11 +307,6 @@ export function PlayerView({
     },
     [completeSwitch],
   )
-
-  const retryAdAfterBlock = useCallback(() => {
-    setAdBlocked(false)
-    loadInterstitialForPending()
-  }, [loadInterstitialForPending])
 
   const goNext = useCallback(() => {
     if (episodeRef.current >= total) {
@@ -759,14 +741,6 @@ export function PlayerView({
       )}
 
       {ad && <AdInterstitial ad={ad} onClose={finishAd} />}
-
-      {adBlocked && (
-        <AdBlockGate
-          onRetry={retryAdAfterBlock}
-          onDismiss={handleExit}
-          dismissLabel="Back to Home"
-        />
-      )}
 
       {showNextStory && (
         <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md">
