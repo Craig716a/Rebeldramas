@@ -4,18 +4,16 @@ export type VastAd = {
   durationSeconds: number
   skipAfterSeconds: number | null
   clickThrough: string | null
+  clickTracking: string[]
   impressions: string[]
   errors: string[]
   tracking: Record<string, string[]>
 }
 
-const VAST_ENDPOINT = '/api/ads/vast'
-const VAST_TAG_ENDPOINT = '/api/ads/tag'
+const CONFIG_ENDPOINT = '/api/player/config'
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
 const DEFAULT_SKIP_AFTER_SECONDS = 5
-// The creative streams through our own server, so a mid-bitrate MP4 keeps the
-// ad crisp on phones without burning function egress on a 1080p file.
 const TARGET_AD_BITRATE = 1_200
 
 function firstText(scope: Element, tagName: string): string | null {
@@ -92,6 +90,7 @@ function readLinearAd(inline: Element): VastAd | null {
       durationSeconds,
       skipAfterSeconds,
       clickThrough: firstText(linear, 'ClickThrough'),
+      clickTracking: allTexts(linear, 'ClickTracking'),
       impressions: allTexts(inline, 'Impression'),
       errors: allTexts(inline, 'Error'),
       tracking,
@@ -113,31 +112,35 @@ export function parseVast(xml: string): VastAd | null {
   return null
 }
 
-let tagUrlPromise: Promise<string | null> | null = null
+let configPromise: Promise<string | null> | null = null
 
 function loadVastTagUrl(): Promise<string | null> {
-  if (!tagUrlPromise) {
-    tagUrlPromise = fetch(VAST_TAG_ENDPOINT, { cache: 'no-store' })
+  if (!configPromise) {
+    configPromise = fetch(CONFIG_ENDPOINT, { cache: 'no-store' })
       .then((response) => (response.ok ? response.json() : null))
       .then((payload: { tagUrl?: unknown } | null) =>
         typeof payload?.tagUrl === 'string' && payload.tagUrl ? payload.tagUrl : null,
       )
       .catch(() => {
-        tagUrlPromise = null
+        configPromise = null
         return null
       })
   }
-  return tagUrlPromise
+  return configPromise
 }
+
+type TagOutcome = { kind: 'xml'; xml: string } | { kind: 'empty' } | { kind: 'blocked' }
 
 /**
  * The tag is requested straight from the visitor's browser so HilltopAds sees
- * their real IP and attributes the impression to them. The tag endpoint sends
- * `Access-Control-Allow-Origin: *`, so a CORS fetch can read the XML.
+ * their real IP, cookies and headers. Ad requests and beacons must never pass
+ * through our servers: HilltopAds classifies datacenter-proxied traffic as
+ * fraud and refuses to pay for it. The config endpoint only hands out the tag
+ * URL itself.
  */
-async function fetchDirectVastXmlOnce(): Promise<string | null> {
+async function fetchDirectVastXmlOnce(): Promise<TagOutcome> {
   const tagUrl = await loadVastTagUrl()
-  if (!tagUrl) return null
+  if (!tagUrl) return { kind: 'empty' }
 
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
@@ -151,75 +154,83 @@ async function fetchDirectVastXmlOnce(): Promise<string | null> {
     })
     if (!response.ok) {
       response.body?.cancel().catch(() => {})
-      return null
+      return { kind: 'empty' }
     }
     const xml = await response.text()
-    return xml.includes('<VAST') ? xml : null
+    return xml.includes('<VAST') ? { kind: 'xml', xml } : { kind: 'empty' }
   } catch {
-    return null
+    // A rejected fetch means the request never reached HilltopAds (ad blocker,
+    // DNS filter, offline). A local timeout is treated as a normal failure.
+    return controller.signal.aborted ? { kind: 'empty' } : { kind: 'blocked' }
   } finally {
     window.clearTimeout(timer)
   }
 }
 
-async function fetchVastXmlFromServerOnce(): Promise<string | null> {
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
+function hasInlineAd(xml: string): boolean {
+  return /<InLine[\s>]/i.test(xml)
+}
 
-  try {
-    const response = await fetch(`${VAST_ENDPOINT}?_=${Date.now()}`, {
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-    if (!response.ok) return null
-    return await response.text()
-  } catch {
-    return null
-  } finally {
-    window.clearTimeout(timer)
+export type InterstitialAdResult =
+  | { status: 'ad'; ad: VastAd }
+  | { status: 'empty' }
+  | { status: 'blocked' }
+
+export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
+  if (typeof window === 'undefined') return { status: 'empty' }
+
+  let reachedHilltop = false
+  let sawBlocked = false
+
+  for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
+    const outcome = await fetchDirectVastXmlOnce()
+    if (outcome.kind === 'xml') {
+      reachedHilltop = true
+      if (hasInlineAd(outcome.xml)) {
+        try {
+          const ad = parseVast(outcome.xml)
+          if (ad) return { status: 'ad', ad }
+        } catch {
+          // Malformed XML falls through to the retry below.
+        }
+      }
+    } else if (outcome.kind === 'empty') {
+      reachedHilltop = true
+    } else {
+      sawBlocked = true
+    }
+    if (attempt < VAST_ATTEMPTS - 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250))
+    }
   }
+
+  return !reachedHilltop && sawBlocked ? { status: 'blocked' } : { status: 'empty' }
 }
 
-function hasInlineAd(xml: string | null): xml is string {
-  return Boolean(xml && xml.includes('<VAST') && /<InLine[\s>]/i.test(xml))
-}
+const AD_BLOCK_BAIT_CLASS = 'adsbox ad-banner ads ad-placement pub_300x250'
 
 /**
- * Prefer a browser-side tag request for clean impression attribution. If the
- * visitor's ad blocker or network stops it, fall back to the first-party VAST
- * proxy so the creative still plays (media and click-through stay proxied).
- * Ad tags rotate creatives per request, so retry before falling back to no ad.
+ * Cosmetic filters hide generic ad containers before any network request is
+ * made. A hidden bait element means the visitor's blocker would also strip
+ * the ad creatives and beacons, so the episode/reward gate must stay closed.
  */
-async function fetchVastXml(): Promise<string | null> {
-  for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
-    const xml = await fetchDirectVastXmlOnce()
-    if (hasInlineAd(xml)) return xml
-    if (attempt < VAST_ATTEMPTS - 1) {
-      await new Promise((resolve) => window.setTimeout(resolve, 250))
-    }
-  }
-
-  for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
-    const xml = await fetchVastXmlFromServerOnce()
-    if (hasInlineAd(xml)) return xml
-    if (attempt < VAST_ATTEMPTS - 1) {
-      await new Promise((resolve) => window.setTimeout(resolve, 250))
-    }
-  }
-  return null
-}
-
-export async function fetchEpisodeInterstitialAd(): Promise<VastAd | null> {
-  if (typeof window === 'undefined') return null
-
-  const xml = await fetchVastXml()
-  if (!xml || !xml.trim()) return null
-
-  try {
-    return parseVast(xml)
-  } catch {
-    return null
-  }
+export function detectAdBlock(): boolean {
+  if (typeof document === 'undefined' || !document.body) return false
+  const bait = document.createElement('div')
+  bait.className = AD_BLOCK_BAIT_CLASS
+  bait.setAttribute('aria-hidden', 'true')
+  bait.style.cssText =
+    'position:absolute;left:-10000px;top:-10000px;width:300px;height:250px;pointer-events:none'
+  document.body.appendChild(bait)
+  const style = window.getComputedStyle(bait)
+  const hidden =
+    bait.offsetHeight === 0 ||
+    bait.offsetWidth === 0 ||
+    bait.offsetParent === null ||
+    style.display === 'none' ||
+    style.visibility === 'hidden'
+  bait.remove()
+  return hidden
 }
 
 const PIXEL_LIFETIME_MS = 15_000
@@ -254,12 +265,10 @@ function track(url: string) {
   pixel.src = url
 }
 
-function ping(label: string, urls: string[], errorCode?: string) {
+function ping(urls: string[], errorCode?: string) {
   for (const raw of urls) {
     try {
-      const url = expandMacros(raw, errorCode)
-      console.log(`[v0] Ad beacon fired (${label}):`, url)
-      track(url)
+      track(expandMacros(raw, errorCode))
     } catch {
       // Tracking beacons are best-effort and must never interrupt playback.
     }
@@ -267,13 +276,17 @@ function ping(label: string, urls: string[], errorCode?: string) {
 }
 
 export function reportAdImpression(ad: VastAd) {
-  ping('impression', ad.impressions)
+  ping(ad.impressions)
 }
 
 export function reportAdEvent(ad: VastAd, event: string) {
-  ping(`event:${event}`, ad.tracking[event] ?? [])
+  ping(ad.tracking[event] ?? [])
+}
+
+export function reportAdClick(ad: VastAd) {
+  ping(ad.clickTracking)
 }
 
 export function reportAdError(ad: VastAd, code = '405') {
-  ping('error', ad.errors, code)
+  ping(ad.errors, code)
 }

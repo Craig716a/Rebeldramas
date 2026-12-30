@@ -3,6 +3,7 @@
 import { ExternalLink, Loader2, SkipForward, Volume2, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
+  reportAdClick,
   reportAdError,
   reportAdEvent,
   reportAdImpression,
@@ -23,8 +24,16 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const startedRef = useRef(false)
   const closedRef = useRef(false)
+  const firedEventsRef = useRef<Set<string>>(new Set())
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+
+  // VAST events are billed and audited per occurrence, so each one fires once.
+  function fireOnce(event: string) {
+    if (firedEventsRef.current.has(event)) return
+    firedEventsRef.current.add(event)
+    reportAdEvent(ad, event)
+  }
 
   const [started, setStarted] = useState(false)
   const [mediaReady, setMediaReady] = useState(false)
@@ -90,21 +99,27 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
       setSecondsLeft(Math.max(0, Math.ceil(skipAfterSeconds - elapsed)))
       const video = videoRef.current
       if (video?.duration && Number.isFinite(video.duration)) {
-        setProgress(Math.min(100, (video.currentTime / video.duration) * 100))
+        const fraction = video.duration > 0 ? video.currentTime / video.duration : 0
+        if (fraction >= 0.25) fireOnce('firstQuartile')
+        if (fraction >= 0.5) fireOnce('midpoint')
+        if (fraction >= 0.75) fireOnce('thirdQuartile')
+        setProgress(Math.min(100, fraction * 100))
       }
     }
 
     tick()
     const timer = window.setInterval(tick, 250)
     return () => window.clearInterval(timer)
-  }, [skipAfterSeconds, started])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ad, skipAfterSeconds, started])
 
   function handlePlaybackStarted() {
     if (startedRef.current) return
     startedRef.current = true
     setStarted(true)
     reportAdImpression(ad)
-    reportAdEvent(ad, 'start')
+    fireOnce('creativeView')
+    fireOnce('start')
   }
 
   function handleTimeUpdate() {
@@ -113,7 +128,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   }
 
   function handleEnded() {
-    reportAdEvent(ad, 'complete')
+    fireOnce('complete')
     close('completed')
   }
 
@@ -239,6 +254,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
               href={ad.clickThrough}
               target="_blank"
               rel="sponsored noopener noreferrer"
+              onClick={() => reportAdClick(ad)}
               className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-3.5 text-[12px] font-semibold text-white/85 backdrop-blur-md transition hover:bg-black/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               Learn more

@@ -14,10 +14,11 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
-import { AdInterstitial } from '@/components/ad-interstitial'
+import { AdBlockGate } from '@/components/ad-block-gate'
+import { AdInterstitial, type AdCloseReason } from '@/components/ad-interstitial'
 import { BadgeTag, PosterImage } from '@/components/drama-bits'
 import { useViewer } from '@/components/viewer-context'
-import { fetchEpisodeInterstitialAd, type VastAd } from '@/lib/ads'
+import { detectAdBlock, loadInterstitialAd, type VastAd } from '@/lib/ads'
 import type { Drama } from '@/lib/dramas'
 import { jsonFetcher, type CatalogResponse } from '@/lib/use-catalog'
 import { cn } from '@/lib/utils'
@@ -39,6 +40,7 @@ export function RewardsView() {
   const { profile } = state
   const [busy, setBusy] = useState<ClaimKind | null>(null)
   const [ad, setAd] = useState<VastAd | null>(null)
+  const [adBlocked, setAdBlocked] = useState(false)
   const pendingClaimRef = useRef<ClaimKind | null>(null)
   const mountedRef = useRef(true)
   const { data: picksData } = useSWR<CatalogResponse>('/api/catalog?section=new&limit=3', jsonFetcher, {
@@ -77,18 +79,30 @@ export function RewardsView() {
       return
     }
 
-    const creative = await fetchEpisodeInterstitialAd()
+    const result = await loadInterstitialAd()
     if (!mountedRef.current) return
-    if (!creative) {
-      void grant(kind)
+    if (result.status === 'ad') {
+      pendingClaimRef.current = kind
+      setAd(result.ad)
       return
     }
-    pendingClaimRef.current = kind
-    setAd(creative)
+    // No countable impression reached HilltopAds because the request was
+    // blocked: keep the reward locked until ads are allowed again.
+    if (result.status === 'blocked' || detectAdBlock()) {
+      pendingClaimRef.current = kind
+      setAdBlocked(true)
+      setBusy(null)
+      return
+    }
+    void grant(kind)
   }
 
-  function finishAd() {
+  function finishAd(reason: AdCloseReason) {
     setAd(null)
+    if (reason === 'failed' && detectAdBlock()) {
+      setAdBlocked(true)
+      return
+    }
     const kind = pendingClaimRef.current
     pendingClaimRef.current = null
     if (kind) {
@@ -96,6 +110,22 @@ export function RewardsView() {
     } else {
       setBusy(null)
     }
+  }
+
+  function retryAfterAdBlock() {
+    const kind = pendingClaimRef.current
+    setAdBlocked(false)
+    if (kind) {
+      void claim(kind)
+    } else {
+      setBusy(null)
+    }
+  }
+
+  function dismissAdBlock() {
+    pendingClaimRef.current = null
+    setAdBlocked(false)
+    setBusy(null)
   }
 
   function openPick(drama: Drama) {
@@ -378,6 +408,10 @@ export function RewardsView() {
       </div>
 
       {ad && <AdInterstitial ad={ad} onClose={finishAd} />}
+
+      {adBlocked && (
+        <AdBlockGate onRetry={retryAfterAdBlock} onDismiss={dismissAdBlock} dismissLabel="Not now" />
+      )}
     </div>
   )
 }
