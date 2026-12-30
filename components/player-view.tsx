@@ -12,17 +12,21 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AdBlockGate } from '@/components/ad-block-gate'
 import { AdInterstitial, type AdCloseReason } from '@/components/ad-interstitial'
 import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
-import { detectAdBlock, loadInterstitialAd, type VastAd } from '@/lib/ads'
+import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
 import { useHls } from '@/lib/use-hls'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
 import { cn } from '@/lib/utils'
 
 const SPEEDS = [1, 1.25, 1.5, 2]
+
+// How long a pre-roll may hold the episode before it is abandoned. The episode
+// itself already buffers in the background, so missing fill or a slow ad
+// network only costs this budget instead of stalling playback.
+const PRE_ROLL_WAIT_MS = 3_000
 
 type PendingSwitch = { kind: 'episode'; episode: number } | { kind: 'next-drama' } | null
 
@@ -132,7 +136,7 @@ export function PlayerView({
   const [videoError, setVideoError] = useState(false)
   const [forceProxy, setForceProxy] = useState(false)
   const [ad, setAd] = useState<VastAd | null>(null)
-  const [adBlocked, setAdBlocked] = useState(false)
+  const [preRollDone, setPreRollDone] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const pendingStartRef = useRef(Math.max(0, initialSeconds))
@@ -152,6 +156,9 @@ export function PlayerView({
   const mountedRef = useRef(true)
   const adGateRef = useRef(false)
   const pendingNextRef = useRef<PendingSwitch>(null)
+  const preRollRef = useRef(false)
+  const preRollStartedRef = useRef(false)
+  const playAllowedRef = useRef(false)
   const forceProxyRef = useRef(false)
   const autoRetryRef = useRef(0)
 
@@ -167,6 +174,54 @@ export function PlayerView({
       mountedRef.current = false
     }
   }, [])
+
+  // Pre-roll: ask HilltopAds for an ad when a drama opens, but never let the
+  // request hold the episode. The stream loads underneath the whole time; the
+  // pre-roll only decides whether an ad is shown before playback is released.
+  const adFree = state.profile.adFree
+  useEffect(() => {
+    if (adFree) {
+      adGateRef.current = false
+      playAllowedRef.current = true
+      setPreRollDone(true)
+      return
+    }
+    if (preRollStartedRef.current) return
+    preRollStartedRef.current = true
+    adGateRef.current = true
+
+    const releasePlayback = () => {
+      if (!mountedRef.current) return
+      adGateRef.current = false
+      playAllowedRef.current = true
+      setPreRollDone(true)
+    }
+
+    const decision = new Promise<{ status: 'ad'; ad: VastAd } | null>((resolve) => {
+      let settled = false
+      const settle = (value: { status: 'ad'; ad: VastAd } | null) => {
+        if (settled) return
+        settled = true
+        window.clearTimeout(timer)
+        resolve(value)
+      }
+      const timer = window.setTimeout(() => settle(null), PRE_ROLL_WAIT_MS)
+      loadInterstitialAd().then(
+        (result) => settle(result.status === 'ad' ? result : null),
+        () => settle(null),
+      )
+    })
+
+    void decision.then((result) => {
+      if (!mountedRef.current) return
+      if (result) {
+        preRollRef.current = true
+        setAd(result.ad)
+        return
+      }
+      releasePlayback()
+    })
+  }, [adFree])
 
   // One silent retry through the server-side segment proxy before showing the
   // error screen: most playback failures are a single stalled mirror segment.
@@ -232,6 +287,15 @@ export function PlayerView({
     }
   }, [])
 
+  // Metadata is often buffered before the pre-roll resolves, so playback is
+  // released here when handleLoadedMetadata already ran and held off.
+  useEffect(() => {
+    if (!preRollDone) return
+    const video = videoRef.current
+    if (!video || video.readyState < 1 || !video.paused || video.error) return
+    void attemptPlayback(video, !mutedRef.current)
+  }, [preRollDone, attemptPlayback])
+
   const goToEpisode = useCallback(
     (target: number): boolean => {
       const next = Math.min(Math.max(target, 1), total)
@@ -281,13 +345,6 @@ export function PlayerView({
         setAd(result.ad)
         return
       }
-      // A blocked tag or a hidden bait element means the visitor never gave
-      // HilltopAds a countable impression: keep the switch locked until ads
-      // are allowed rather than handing out the next episode for free.
-      if (result.status === 'blocked' || detectAdBlock()) {
-        setAdBlocked(true)
-        return
-      }
       adGateRef.current = false
       const target = pendingNextRef.current
       pendingNextRef.current = null
@@ -307,24 +364,20 @@ export function PlayerView({
   )
 
   const finishAd = useCallback(
-    (reason: AdCloseReason) => {
+    (_reason: AdCloseReason) => {
       setAd(null)
-      if (reason === 'failed' && detectAdBlock()) {
-        setAdBlocked(true)
+      adGateRef.current = false
+      if (preRollRef.current) {
+        preRollRef.current = false
+        setPreRollDone(true)
         return
       }
       const target = pendingNextRef.current
       pendingNextRef.current = null
-      adGateRef.current = false
       completeSwitch(target)
     },
     [completeSwitch],
   )
-
-  const retryAdAfterBlock = useCallback(() => {
-    setAdBlocked(false)
-    loadInterstitialForPending()
-  }, [loadInterstitialForPending])
 
   const goNext = useCallback(() => {
     if (episodeRef.current >= total) {
@@ -391,6 +444,7 @@ export function PlayerView({
     setCurrentTime(start)
     lastSavedAtRef.current = start
     video.playbackRate = speedRef.current
+    if (!playAllowedRef.current) return
     void attemptPlayback(video, !mutedRef.current)
   }
 
@@ -433,7 +487,7 @@ export function PlayerView({
 
   function togglePlay() {
     const video = videoRef.current
-    if (!video || ended || videoError) return
+    if (!video || ended || videoError || !playAllowedRef.current) return
     if (video.paused) {
       void attemptPlayback(video, !mutedRef.current)
     } else {
@@ -759,14 +813,6 @@ export function PlayerView({
       )}
 
       {ad && <AdInterstitial ad={ad} onClose={finishAd} />}
-
-      {adBlocked && (
-        <AdBlockGate
-          onRetry={retryAdAfterBlock}
-          onDismiss={handleExit}
-          dismissLabel="Back to Home"
-        />
-      )}
 
       {showNextStory && (
         <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md">
