@@ -55,17 +55,9 @@ export function useHls(
 
     let networkRecoveries = 0
     let mediaRecoveries = 0
-    let proxyReloaded = false
     let resumeAt = 0
     let destroyed = false
     let retryTimer: number | null = null
-
-    // Episode playlists normally point at mirror URLs the browser fetches itself.
-    // If that path fails, reload the playlist asking the server to proxy segments.
-    const proxiedSrc =
-      src.startsWith('/api/hls/') && !src.startsWith('/api/hls/stream') && !src.includes('proxy=1')
-        ? `${src}${src.includes('?') ? '&' : '?'}proxy=1`
-        : null
 
     const fail = () => {
       if (destroyed) return
@@ -74,12 +66,10 @@ export function useHls(
       onErrorRef.current?.()
     }
 
-    const scheduleReload = (proxied: boolean) => {
+    const scheduleReload = () => {
       resumeAt = video.currentTime || resumeAt
-      const target = proxied ? proxiedSrc : src
-      if (!target) return false
       try {
-        hls.loadSource(target)
+        hls.loadSource(src)
         return true
       } catch {
         return false
@@ -122,13 +112,6 @@ export function useHls(
         const manifestFailure =
           detail.startsWith('manifest') || detail.startsWith('level') || detail.startsWith('audioTrack')
 
-        // The mirror refused the browser directly (CORS / hotlink rules), so
-        // route the whole episode through our server proxy from the same spot.
-        if (manifestFailure && proxiedSrc && !proxyReloaded) {
-          proxyReloaded = true
-          if (scheduleReload(true)) return
-        }
-
         if (networkRecoveries < RECOVERY_DELAYS_MS.length) {
           const delay = RECOVERY_DELAYS_MS[networkRecoveries]
           networkRecoveries += 1
@@ -138,7 +121,7 @@ export function useHls(
             if (destroyed) return
             if (manifestFailure) {
               // A manifest/level request failed, startLoad cannot re-fetch it.
-              if (scheduleReload(proxyReloaded)) return
+              if (scheduleReload()) return
             }
             hls.startLoad()
           }, delay)
