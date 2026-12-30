@@ -17,14 +17,21 @@ type AdInterstitialProps = {
   onClose: (reason: AdCloseReason) => void
 }
 
-const LOAD_TIMEOUT_MS = 15_000
-const MAX_MEDIA_RETRIES = 2
+// The interstitial always stands between the viewer and an episode, so every
+// waiting state is bounded: a missing creative or a stalled stream hands
+// control back to the episode instead of holding a black screen.
+const LOAD_TIMEOUT_MS = 7_000
+const MAX_MEDIA_RETRIES = 1
+const STALL_TIMEOUT_MS = 6_000
+const SLOW_LOAD_HINT_MS = 3_000
 
 export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const startedRef = useRef(false)
   const closedRef = useRef(false)
   const firedEventsRef = useRef<Set<string>>(new Set())
+  const lastTimeRef = useRef(0)
+  const lastProgressAtRef = useRef(Date.now())
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
@@ -36,6 +43,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   }
 
   const [started, setStarted] = useState(false)
+  const [slowLoad, setSlowLoad] = useState(false)
   const [mediaReady, setMediaReady] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
   const [muted, setMuted] = useState(false)
@@ -91,6 +99,13 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   }, [ad, close, mediaReady, retryCount])
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (!startedRef.current) setSlowLoad(true)
+    }, SLOW_LOAD_HINT_MS)
+    return () => window.clearTimeout(timer)
+  }, [ad])
+
+  useEffect(() => {
     if (!started) return
     const startedAt = Date.now() - (videoRef.current?.currentTime ?? 0) * 1000
 
@@ -98,6 +113,16 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
       const elapsed = (Date.now() - startedAt) / 1000
       setSecondsLeft(Math.max(0, Math.ceil(skipAfterSeconds - elapsed)))
       const video = videoRef.current
+      if (video) {
+        if (video.currentTime > lastTimeRef.current + 0.01) {
+          lastTimeRef.current = video.currentTime
+          lastProgressAtRef.current = Date.now()
+        } else if (Date.now() - lastProgressAtRef.current > STALL_TIMEOUT_MS) {
+          reportAdError(ad, '405')
+          close('failed')
+          return
+        }
+      }
       if (video?.duration && Number.isFinite(video.duration)) {
         const fraction = video.duration > 0 ? video.currentTime / video.duration : 0
         if (fraction >= 0.25) fireOnce('firstQuartile')
@@ -116,6 +141,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   function handlePlaybackStarted() {
     if (startedRef.current) return
     startedRef.current = true
+    lastProgressAtRef.current = Date.now()
     setStarted(true)
     reportAdImpression(ad)
     fireOnce('creativeView')
@@ -232,6 +258,15 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/25 bg-black/60 pl-4 pr-3 text-[12.5px] font-semibold text-white backdrop-blur-md transition hover:bg-black/80 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             Skip ad
+            <SkipForward className="size-4" aria-hidden="true" />
+          </button>
+        ) : slowLoad && !started ? (
+          <button
+            type="button"
+            onClick={() => close('failed')}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/25 bg-black/60 pl-4 pr-3 text-[12.5px] font-semibold text-white backdrop-blur-md transition hover:bg-black/80 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            Play episode
             <SkipForward className="size-4" aria-hidden="true" />
           </button>
         ) : (

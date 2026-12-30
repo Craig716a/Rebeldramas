@@ -23,6 +23,11 @@ import { cn } from '@/lib/utils'
 
 const SPEEDS = [1, 1.25, 1.5, 2]
 
+// How long a pre-roll may hold the episode before it is abandoned. The episode
+// itself already buffers in the background, so missing fill or a slow ad
+// network only costs this budget instead of stalling playback.
+const PRE_ROLL_WAIT_MS = 3_000
+
 type PendingSwitch = { kind: 'episode'; episode: number } | { kind: 'next-drama' } | null
 
 type PlayerViewProps = {
@@ -152,6 +157,8 @@ export function PlayerView({
   const adGateRef = useRef(false)
   const pendingNextRef = useRef<PendingSwitch>(null)
   const preRollRef = useRef(false)
+  const preRollStartedRef = useRef(false)
+  const playAllowedRef = useRef(false)
   const forceProxyRef = useRef(false)
   const autoRetryRef = useRef(0)
 
@@ -168,29 +175,52 @@ export function PlayerView({
     }
   }, [])
 
-  // Pre-roll: ask HilltopAds for an ad before the episode loads so a visitor
-  // who just opens a drama sees one, not only when switching episodes.
+  // Pre-roll: ask HilltopAds for an ad when a drama opens, but never let the
+  // request hold the episode. The stream loads underneath the whole time; the
+  // pre-roll only decides whether an ad is shown before playback is released.
   const adFree = state.profile.adFree
   useEffect(() => {
     if (adFree) {
+      adGateRef.current = false
+      playAllowedRef.current = true
       setPreRollDone(true)
       return
     }
-    let cancelled = false
+    if (preRollStartedRef.current) return
+    preRollStartedRef.current = true
     adGateRef.current = true
-    void loadInterstitialAd().then((result) => {
-      if (cancelled || !mountedRef.current) return
-      if (result.status === 'ad') {
+
+    const releasePlayback = () => {
+      if (!mountedRef.current) return
+      adGateRef.current = false
+      playAllowedRef.current = true
+      setPreRollDone(true)
+    }
+
+    const decision = new Promise<{ status: 'ad'; ad: VastAd } | null>((resolve) => {
+      let settled = false
+      const settle = (value: { status: 'ad'; ad: VastAd } | null) => {
+        if (settled) return
+        settled = true
+        window.clearTimeout(timer)
+        resolve(value)
+      }
+      const timer = window.setTimeout(() => settle(null), PRE_ROLL_WAIT_MS)
+      loadInterstitialAd().then(
+        (result) => settle(result.status === 'ad' ? result : null),
+        () => settle(null),
+      )
+    })
+
+    void decision.then((result) => {
+      if (!mountedRef.current) return
+      if (result) {
         preRollRef.current = true
         setAd(result.ad)
         return
       }
-      adGateRef.current = false
-      setPreRollDone(true)
+      releasePlayback()
     })
-    return () => {
-      cancelled = true
-    }
   }, [adFree])
 
   // One silent retry through the server-side segment proxy before showing the
@@ -212,7 +242,6 @@ export function PlayerView({
 
   useHls(videoRef, `/api/hls/${drama.id}/${episode}${forceProxy ? '?proxy=1' : ''}`, {
     version: token,
-    enabled: preRollDone,
     onError: failVideo,
   })
 
@@ -257,6 +286,15 @@ export function PlayerView({
       return false
     }
   }, [])
+
+  // Metadata is often buffered before the pre-roll resolves, so playback is
+  // released here when handleLoadedMetadata already ran and held off.
+  useEffect(() => {
+    if (!preRollDone) return
+    const video = videoRef.current
+    if (!video || video.readyState < 1 || !video.paused || video.error) return
+    void attemptPlayback(video, !mutedRef.current)
+  }, [preRollDone, attemptPlayback])
 
   const goToEpisode = useCallback(
     (target: number): boolean => {
@@ -406,6 +444,7 @@ export function PlayerView({
     setCurrentTime(start)
     lastSavedAtRef.current = start
     video.playbackRate = speedRef.current
+    if (!playAllowedRef.current) return
     void attemptPlayback(video, !mutedRef.current)
   }
 
@@ -448,7 +487,7 @@ export function PlayerView({
 
   function togglePlay() {
     const video = videoRef.current
-    if (!video || ended || videoError) return
+    if (!video || ended || videoError || !playAllowedRef.current) return
     if (video.paused) {
       void attemptPlayback(video, !mutedRef.current)
     } else {
