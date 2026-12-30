@@ -10,7 +10,7 @@ export type VastAd = {
   tracking: Record<string, string[]>
 }
 
-const AD_TAG_URL = 'https://s.magsrv.com/v1/vast.php?idzone=6156332'
+const AD_TAG_URL = 'https://nautical-hand.com/dBm.FMzDddGyN/vEZ/GdUx/pe/mX9quyZsU/lrk/PgT/cU4/MND/UH0ENGj-UPtONFzagkwZNeT/Q/2fObQi'
 const MAX_WRAPPERS = 6
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
@@ -192,17 +192,6 @@ async function fetchBrowserVast(): Promise<TagOutcome | null> {
   return null
 }
 
-/** Backup: the same-origin endpoint, used only when the browser request fails. */
-async function fetchServerVast(): Promise<TagOutcome> {
-  try {
-    const xml = await fetchText('/api/player/vast')
-    if (!xml.includes('<VAST')) return { kind: 'empty' }
-    return { kind: 'xml', xml, inherited: emptyInherited() }
-  } catch {
-    return { kind: 'blocked' }
-  }
-}
-
 export type InterstitialAdResult =
   | { status: 'ad'; ad: VastAd }
   | { status: 'empty' }
@@ -215,7 +204,11 @@ export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
   let sawBlocked = false
 
   for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
-    const outcome = (await fetchBrowserVast()) ?? (await fetchServerVast())
+    const outcome = await fetchBrowserVast()
+    if (!outcome) {
+      sawBlocked = true
+      continue
+    }
     if (outcome.kind === 'xml') {
       reachedProvider = true
       const ad = parseVast(outcome.xml)
