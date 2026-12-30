@@ -61,7 +61,10 @@ export async function GET(
       return NextResponse.json({ error: 'Episode unavailable.' }, { status: result.status })
     }
 
-    const body = rewritePlaylistForPlayback(result.body, result.playlistUrl)
+    const url = new URL(request.url)
+    const body = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
+      forceProxy: url.searchParams.get('proxy') === '1',
+    })
 
     return new NextResponse(body, {
       status: 200,
