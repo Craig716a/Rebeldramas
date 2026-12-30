@@ -13,7 +13,6 @@ export type VastAd = {
 const CONFIG_ENDPOINT = '/api/player/config'
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
-const DEFAULT_SKIP_AFTER_SECONDS = 15
 const TARGET_AD_BITRATE = 1_200
 
 function firstText(scope: Element, tagName: string): string | null {
@@ -49,10 +48,12 @@ function pickMediaFile(linear: Element): { url: string; type: string } | null {
       type: (node.getAttribute('type') ?? '').toLowerCase(),
       bitrate: Number.parseFloat(node.getAttribute('bitrate') ?? '') || 0,
     }))
-    .filter(
-      (candidate) =>
-        candidate.url && (candidate.type.includes('mp4') || candidate.type.includes('webm')),
-    )
+    .filter((candidate) => {
+      if (!candidate.url) return false
+      if (candidate.type.includes('mp4') || candidate.type.includes('webm')) return true
+      // Some VAST tags omit the MIME type while still providing a direct MP4 URL.
+      return !candidate.type && /\\.mp4(?:$|[?#])/i.test(candidate.url)
+    })
   if (parsed.length === 0) return null
 
   const candidates = parsed.filter((candidate) => candidate.type.includes('mp4'))
@@ -72,9 +73,9 @@ function readLinearAd(inline: Element): VastAd | null {
     if (!media) continue
 
     const durationSeconds = parseVideoTime(firstText(linear, 'Duration')) ?? 30
-    // Rebel Dramas uses a consistent 15-second skip delay for interstitials.
-    // Shorter ads become skippable when they finish.
-    const skipAfterSeconds = Math.min(durationSeconds, DEFAULT_SKIP_AFTER_SECONDS)
+    // Honour the creative's own VAST skipoffset. If the provider does not
+    // declare one, this ad is not skippable.
+    const skipAfterSeconds = parseVideoTime(linear.getAttribute('skipoffset'), durationSeconds)
 
     const tracking: Record<string, string[]> = {}
     for (const node of Array.from(linear.getElementsByTagName('Tracking'))) {
