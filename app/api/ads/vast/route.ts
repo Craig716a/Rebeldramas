@@ -5,7 +5,7 @@ import { VIEWER_COOKIE, isViewerId } from '@/lib/state'
 import { isComplimentaryVip } from '@/lib/vip'
 
 const DEFAULT_TAG_URL =
-  'https://nautical-hand.com/dqmKF.zSdxGsNkv/Z-G/Uq/ieAm/9UuzZQUalskgP_TIc/3uNtzbg/5COJTkc/tINrz_cK3/OFTnAUwiMeQu'
+  'https://nautical-hand.com/d/mfF/z.dXGGNhvMZqGfUp/xeEmb9NuiZpU/lOk/P/T_co4oMGDjEWz/NfjAElt/N/zUg/wOM/TAMT2BNVQL'
 
 const TAG_TIMEOUT_MS = 5_000
 const TAG_ATTEMPTS = 2
