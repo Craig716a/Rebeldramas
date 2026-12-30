@@ -30,6 +30,9 @@ export const metadata: Metadata = {
   description: DEFAULT_DESCRIPTION,
   applicationName: SITE_NAME,
   generator: 'v0.app',
+  other: {
+    'e1af3c3baa194114a5997fb18d78d1b1f7089be1': 'e1af3c3baa194114a5997fb18d78d1b1f7089be1',
+  },
   openGraph: {
     type: 'website',
     siteName: SITE_NAME,
