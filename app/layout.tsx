@@ -51,6 +51,7 @@ export const metadata: Metadata = {
   // HilltopAds traffic-source ownership check (Manage Traffic Source → Meta tag).
   other: {
     e1af3c3baa194114a5997fb18d78d1b1f7089be1: 'e1af3c3baa194114a5997fb18d78d1b1f7089be1',
+    '6a97888e-site-verification': 'fbcd657ddddf16692e667ddb481225f0',
   },
 }
 
