@@ -40,12 +40,12 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
   const [retryCount, setRetryCount] = useState(0)
   const [muted, setMuted] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(() =>
-    Math.ceil(ad.skipAfterSeconds ?? 0),
+    ad.skipAfterSeconds === null ? 0 : Math.ceil(ad.skipAfterSeconds),
   )
   const [progress, setProgress] = useState(0)
 
-  const skipAfterSeconds = ad.skipAfterSeconds ?? 0
-  const canSkip = started && secondsLeft <= 0
+  const skipAfterSeconds = ad.skipAfterSeconds
+  const canSkip = skipAfterSeconds !== null && started && secondsLeft <= 0
 
   const close = useCallback((reason: AdCloseReason) => {
     if (closedRef.current) return
@@ -96,7 +96,9 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
 
     const tick = () => {
       const elapsed = (Date.now() - startedAt) / 1000
-      setSecondsLeft(Math.max(0, Math.ceil(skipAfterSeconds - elapsed)))
+      if (skipAfterSeconds !== null) {
+        setSecondsLeft(Math.max(0, Math.ceil(skipAfterSeconds - elapsed)))
+      }
       const video = videoRef.current
       if (video?.duration && Number.isFinite(video.duration)) {
         const fraction = video.duration > 0 ? video.currentTime / video.duration : 0
@@ -236,7 +238,7 @@ export function AdInterstitial({ ad, onClose }: AdInterstitialProps) {
           </button>
         ) : (
           <span className="inline-flex h-9 items-center rounded-full border border-white/15 bg-black/50 px-3.5 text-[12px] font-semibold tabular-nums text-white/80 backdrop-blur-md">
-            {started ? `Skip in ${secondsLeft}s` : 'Loading ad'}
+            {!started ? 'Loading ad' : skipAfterSeconds === null ? 'Ad playing' : `Skip in ${secondsLeft}s`}
           </span>
         )}
       </div>

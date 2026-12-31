@@ -26,10 +26,7 @@ const CDN_HEADERS = {
   'Accept-Language': ACCEPT_LANGUAGE,
 }
 
-// Time allowed for a mirror to start responding; once headers arrive the body
-// streams to the viewer without a timer so slow mobile clients are not cut off.
-const MEDIA_HEADER_TIMEOUT_MS = 12000
-const TRANSIENT_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504])
+const MEDIA_TIMEOUT_MS = 30000
 
 /**
  * Some mirrors sit behind a bot wall that rejects datacenter IPs outright. Those
@@ -41,53 +38,33 @@ export function isBlockedFromServer(status: number): boolean {
 
 /**
  * Fetches a playlist or segment from a mirror. The referrer is tried first because
- * origin mirrors require it, then dropped because CDN mirrors reject it. A second
- * pass retries timeouts, 5xx and 429 once, since mirrors intermittently throttle.
+ * origin mirrors require it, then dropped because CDN mirrors reject it.
  */
 export async function fetchUpstreamMedia(
   url: string,
   { range }: { range?: string | null } = {},
 ): Promise<Response> {
-  const attempt = async (headers: Record<string, string>) => {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), MEDIA_HEADER_TIMEOUT_MS)
-    try {
-      return await fetch(url, {
-        headers: range ? { ...headers, Range: range } : headers,
-        signal: controller.signal,
-        cache: 'no-store',
-      })
-    } finally {
-      clearTimeout(timer)
-    }
-  }
+  const signal = AbortSignal.timeout(MEDIA_TIMEOUT_MS)
+  const attempt = (headers: Record<string, string>) =>
+    fetch(url, {
+      headers: range ? { ...headers, Range: range } : headers,
+      signal,
+      cache: 'no-store',
+    })
 
   let rejected: Response | null = null
-  let lastError: unknown = null
-
-  for (let pass = 0; pass < 2; pass += 1) {
-    let transient = false
-    for (const headers of [UPSTREAM_HEADERS, CDN_HEADERS]) {
-      try {
-        const response = await attempt(headers)
-        if (response.ok) {
-          rejected?.body?.cancel().catch(() => {})
-          return response
-        }
-        rejected?.body?.cancel().catch(() => {})
-        rejected = response
-        if (TRANSIENT_STATUSES.has(response.status)) transient = true
-      } catch (error) {
-        lastError = error
-        transient = true
-      }
+  for (const headers of [UPSTREAM_HEADERS, CDN_HEADERS]) {
+    try {
+      const response = await attempt(headers)
+      if (response.ok) return response
+      if (rejected) rejected.body?.cancel().catch(() => {})
+      rejected = response
+    } catch (error) {
+      if (signal.aborted) throw error
     }
-    if (!transient) break
-    if (pass === 0) await new Promise((resolve) => setTimeout(resolve, 300))
   }
-
   if (rejected) return rejected
-  throw lastError instanceof Error ? lastError : new Error(`Media request failed: ${url}`)
+  throw new Error(`Media request failed: ${url}`)
 }
 
 // myDramaWave serves one media path from every edge hostname, but only some

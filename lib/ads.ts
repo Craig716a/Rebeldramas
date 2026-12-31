@@ -10,10 +10,10 @@ export type VastAd = {
   tracking: Record<string, string[]>
 }
 
-const CONFIG_ENDPOINT = '/api/player/config'
+const AD_TAG_URL = 'https://nautical-hand.com/dBm.FMzDddGyN/vEZ/GdUx/pe/mX9quyZsU/lrk/PgT/cU4/MND/UH0ENGj-UPtONFzagkwZNeT/Q/2fObQi'
+const MAX_WRAPPERS = 6
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
-const DEFAULT_SKIP_AFTER_SECONDS = 5
 const TARGET_AD_BITRATE = 1_200
 
 function firstText(scope: Element, tagName: string): string | null {
@@ -21,10 +21,32 @@ function firstText(scope: Element, tagName: string): string | null {
   return value ? value : null
 }
 
-function allTexts(scope: Element, tagName: string): string[] {
+function allTexts(scope: Element | Document, tagName: string): string[] {
   return Array.from(scope.getElementsByTagName(tagName))
     .map((node) => node.textContent?.trim() ?? '')
     .filter(Boolean)
+}
+
+function readTracking(scope: Element | Document): Record<string, string[]> {
+  const tracking: Record<string, string[]> = {}
+  for (const node of Array.from(scope.getElementsByTagName('Tracking'))) {
+    const event = node.getAttribute('event')
+    const url = node.textContent?.trim()
+    if (!event || !url) continue
+    ;(tracking[event] ??= []).push(url)
+  }
+  return tracking
+}
+
+function mergeTracking(
+  first: Record<string, string[]>,
+  second: Record<string, string[]>,
+): Record<string, string[]> {
+  const merged: Record<string, string[]> = { ...first }
+  for (const [event, urls] of Object.entries(second)) {
+    merged[event] = [...(merged[event] ?? []), ...urls]
+  }
+  return merged
 }
 
 function parseVideoTime(raw: string | null, durationSeconds = 0): number | null {
@@ -49,10 +71,12 @@ function pickMediaFile(linear: Element): { url: string; type: string } | null {
       type: (node.getAttribute('type') ?? '').toLowerCase(),
       bitrate: Number.parseFloat(node.getAttribute('bitrate') ?? '') || 0,
     }))
-    .filter(
-      (candidate) =>
-        candidate.url && (candidate.type.includes('mp4') || candidate.type.includes('webm')),
-    )
+    .filter((candidate) => {
+      if (!candidate.url) return false
+      if (candidate.type.includes('mp4') || candidate.type.includes('webm')) return true
+      // Some VAST tags omit the MIME type while still providing a direct MP4 URL.
+      return !candidate.type && /\.mp4(?:$|[?#])/i.test(candidate.url)
+    })
   if (parsed.length === 0) return null
 
   const candidates = parsed.filter((candidate) => candidate.type.includes('mp4'))
@@ -72,17 +96,9 @@ function readLinearAd(inline: Element): VastAd | null {
     if (!media) continue
 
     const durationSeconds = parseVideoTime(firstText(linear, 'Duration')) ?? 30
-    const skipAfterSeconds =
-      parseVideoTime(linear.getAttribute('skipoffset'), durationSeconds) ??
-      Math.min(durationSeconds, DEFAULT_SKIP_AFTER_SECONDS)
-
-    const tracking: Record<string, string[]> = {}
-    for (const node of Array.from(linear.getElementsByTagName('Tracking'))) {
-      const event = node.getAttribute('event')
-      const url = node.textContent?.trim()
-      if (!event || !url) continue
-      ;(tracking[event] ??= []).push(url)
-    }
+    // Honour the creative's own VAST skipoffset. If the provider does not
+    // declare one, this ad is not skippable.
+    const skipAfterSeconds = parseVideoTime(linear.getAttribute('skipoffset'), durationSeconds)
 
     return {
       mediaUrl: media.url,
@@ -93,17 +109,22 @@ function readLinearAd(inline: Element): VastAd | null {
       clickTracking: allTexts(linear, 'ClickTracking'),
       impressions: allTexts(inline, 'Impression'),
       errors: allTexts(inline, 'Error'),
-      tracking,
+      tracking: readTracking(linear),
     }
   }
   return null
 }
 
+function parseXml(xml: string): Document | null {
+  const document = new DOMParser().parseFromString(xml, 'text/xml')
+  return document.getElementsByTagName('parsererror').length > 0 ? null : document
+}
+
 export function parseVast(xml: string): VastAd | null {
   if (typeof DOMParser === 'undefined') return null
 
-  const document = new DOMParser().parseFromString(xml, 'text/xml')
-  if (document.getElementsByTagName('parsererror').length > 0) return null
+  const document = parseXml(xml)
+  if (!document) return null
 
   for (const inline of Array.from(document.getElementsByTagName('InLine'))) {
     const ad = readLinearAd(inline)
@@ -112,63 +133,63 @@ export function parseVast(xml: string): VastAd | null {
   return null
 }
 
-let configPromise: Promise<string | null> | null = null
+type Inherited = Pick<VastAd, 'impressions' | 'errors' | 'clickTracking' | 'tracking'>
 
-function loadVastTagUrl(): Promise<string | null> {
-  if (!configPromise) {
-    configPromise = fetch(CONFIG_ENDPOINT)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((payload: { tagUrl?: unknown } | null) =>
-        typeof payload?.tagUrl === 'string' && payload.tagUrl ? payload.tagUrl : null,
-      )
-      .catch(() => {
-        configPromise = null
-        return null
-      })
-  }
-  return configPromise
+type TagOutcome =
+  | { kind: 'xml'; xml: string; inherited: Inherited }
+  | { kind: 'empty' }
+  | { kind: 'blocked' }
+
+function emptyInherited(): Inherited {
+  return { impressions: [], errors: [], clickTracking: [], tracking: {} }
 }
 
-type TagOutcome = { kind: 'xml'; xml: string } | { kind: 'empty' } | { kind: 'blocked' }
-
-/**
- * The tag is requested straight from the visitor's browser so HilltopAds sees
- * their real IP, cookies and headers. Ad requests and beacons must never pass
- * through our servers: HilltopAds classifies datacenter-proxied traffic as
- * fraud and refuses to pay for it. The config endpoint only hands out the tag
- * URL itself.
- */
-async function fetchDirectVastXmlOnce(): Promise<TagOutcome> {
-  const tagUrl = await loadVastTagUrl()
-  if (!tagUrl) return { kind: 'empty' }
-
+async function fetchText(url: string): Promise<string> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
   try {
-    const response = await fetch(tagUrl, {
-      mode: 'cors',
-      credentials: 'omit',
+    const response = await fetch(url, {
       cache: 'no-store',
-      headers: { Accept: 'application/xml, text/xml, */*' },
+      credentials: 'omit',
       signal: controller.signal,
     })
-    if (!response.ok) {
-      response.body?.cancel().catch(() => {})
-      return { kind: 'empty' }
-    }
-    const xml = await response.text()
-    return xml.includes('<VAST') ? { kind: 'xml', xml } : { kind: 'empty' }
-  } catch {
-    // A rejected fetch means the request never reached HilltopAds (ad blocker,
-    // DNS filter, offline). A local timeout is treated as a normal failure.
-    return controller.signal.aborted ? { kind: 'empty' } : { kind: 'blocked' }
+    if (!response.ok) throw new Error(`VAST request returned ${response.status}`)
+    return await response.text()
   } finally {
     window.clearTimeout(timer)
   }
 }
 
-function hasInlineAd(xml: string): boolean {
-  return /<InLine[\s>]/i.test(xml)
+/**
+ * Requests the ad straight from the visitor's browser, so ExoClick sees their
+ * IP and device. Returns null if the browser cannot read the response (ad
+ * blocker, CORS, timeout), so the caller can use the server backup.
+ */
+async function fetchBrowserVast(): Promise<TagOutcome | null> {
+  const inherited = emptyInherited()
+  let url = AD_TAG_URL
+
+  try {
+    for (let depth = 0; depth < MAX_WRAPPERS; depth += 1) {
+      const xml = await fetchText(url)
+      if (!xml.includes('<VAST')) return null
+      const document = parseXml(xml)
+      if (!document) return null
+
+      const next =
+        allTexts(document, 'VASTAdTagURI')[0] ?? allTexts(document, 'VASTAdTagURL')[0]
+      if (!next) return { kind: 'xml', xml, inherited }
+
+      inherited.impressions.push(...allTexts(document, 'Impression'))
+      inherited.errors.push(...allTexts(document, 'Error'))
+      inherited.clickTracking.push(...allTexts(document, 'ClickTracking'))
+      inherited.tracking = mergeTracking(inherited.tracking, readTracking(document))
+      url = new URL(next, url).toString()
+    }
+  } catch {
+    return null
+  }
+  return null
 }
 
 export type InterstitialAdResult =
@@ -179,23 +200,33 @@ export type InterstitialAdResult =
 export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
   if (typeof window === 'undefined') return { status: 'empty' }
 
-  let reachedHilltop = false
+  let reachedProvider = false
   let sawBlocked = false
 
   for (let attempt = 0; attempt < VAST_ATTEMPTS; attempt += 1) {
-    const outcome = await fetchDirectVastXmlOnce()
+    const outcome = await fetchBrowserVast()
+    if (!outcome) {
+      sawBlocked = true
+      continue
+    }
     if (outcome.kind === 'xml') {
-      reachedHilltop = true
-      if (hasInlineAd(outcome.xml)) {
-        try {
-          const ad = parseVast(outcome.xml)
-          if (ad) return { status: 'ad', ad }
-        } catch {
-          // Malformed XML falls through to the retry below.
+      reachedProvider = true
+      const ad = parseVast(outcome.xml)
+      if (ad) {
+        const { inherited } = outcome
+        return {
+          status: 'ad',
+          ad: {
+            ...ad,
+            impressions: [...inherited.impressions, ...ad.impressions],
+            errors: [...inherited.errors, ...ad.errors],
+            clickTracking: [...inherited.clickTracking, ...ad.clickTracking],
+            tracking: mergeTracking(inherited.tracking, ad.tracking),
+          },
         }
       }
     } else if (outcome.kind === 'empty') {
-      reachedHilltop = true
+      reachedProvider = true
     } else {
       sawBlocked = true
     }
@@ -204,7 +235,7 @@ export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
     }
   }
 
-  return !reachedHilltop && sawBlocked ? { status: 'blocked' } : { status: 'empty' }
+  return !reachedProvider && sawBlocked ? { status: 'blocked' } : { status: 'empty' }
 }
 
 const PIXEL_LIFETIME_MS = 15_000
@@ -222,10 +253,8 @@ function expandMacros(rawUrl: string, errorCode?: string): string {
 
 function track(url: string) {
   if (typeof window === 'undefined') return
-  // HilltopAds counts an impression only when the beacon is requested by the
-  // visitor's own browser (their IP, cookies and headers). A plain image
-  // beacon behaves like a classic VAST pixel and still fires when the ad
-  // overlay unmounts right after playback begins.
+  // Beacons come from the visitor's own browser. A plain image beacon still
+  // fires when the ad overlay unmounts right after playback begins.
   const pixel = new Image()
   // Keep a reference until the request settles; mobile WebKit/Blink can
   // collect an unreferenced Image and cancel its in-flight request.

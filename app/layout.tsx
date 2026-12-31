@@ -48,9 +48,11 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
     title: 'Rebel Dramas',
   },
-  // HilltopAds traffic-source ownership check (Manage Traffic Source → Meta tag).
+  // HilltopAds traffic-source ownership checks.
   other: {
     e1af3c3baa194114a5997fb18d78d1b1f7089be1: 'e1af3c3baa194114a5997fb18d78d1b1f7089be1',
+    '6a97888e-site-verification': 'fbcd657ddddf16692e667ddb481225f0',
+    '639235aaa7acc8accc672a924f917ff88e60cbe4': '639235aaa7acc8accc672a924f917ff88e60cbe4',
   },
 }
 
