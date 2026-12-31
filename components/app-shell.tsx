@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertCircle, CheckCircle2, Info, Loader2, RotateCw, Youtube, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, Loader2, RotateCw, X } from 'lucide-react'
 import Image from 'next/image'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import useSWR from 'swr'
@@ -255,7 +255,7 @@ export function AppShell({
                     onClick={dismissWelcome}
                     className="mt-7 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#ff0033] px-5 text-sm font-bold text-white shadow-lg shadow-red-950/30 transition hover:bg-[#e6002e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#111114]"
                   >
-                    <Youtube className="size-5" aria-hidden="true" />
+                    <span aria-hidden="true" className="text-lg leading-none">▶</span>
                     Subscribe on YouTube
                   </a>
                   <button
