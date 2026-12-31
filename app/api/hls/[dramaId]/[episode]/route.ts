@@ -79,7 +79,7 @@ export async function GET(
 
     const url = new URL(request.url)
     const rewritten = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
-      forceProxy: url.searchParams.get('proxy') === '1',
+      forceProxy: true,
       // Players without MSE (iOS Safari) fetch segments outside CORS, so they
       // can load mirrors whose only issue is a missing CORS header.
       native: url.searchParams.get('native') === '1',
@@ -91,18 +91,8 @@ export async function GET(
       return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
     }
 
-    // Relaying segments through the Worker costs one request per ~500 KB
-    // fragment, so it never happens automatically. A 409 tells the player to
-    // swap in DramaBee's own embed player, which runs from the source origin
-    // and is allowed to load the mirror as-is. `?proxy=1` still asks for the
-    // relay explicitly.
-    if (rewritten.proxied && url.searchParams.get('proxy') !== '1') {
-      return NextResponse.json(
-        { fallback: 'embed', embedUrl: embedPlayerUrl(dramaId, episode) },
-        { status: 409, headers: { 'Cache-Control': 'public, max-age=15, s-maxage=60, stale-while-revalidate=300' } },
-      )
-    }
-
+    // Always relay HLS media through our stream route. This avoids slow CORS
+    // probing and keeps playlist and segment loading on one consistent path.
     return new NextResponse(rewritten.body, {
       status: 200,
       headers: {
