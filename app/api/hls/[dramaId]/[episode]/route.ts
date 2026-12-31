@@ -99,7 +99,7 @@ export async function GET(
     if (rewritten.proxied && url.searchParams.get('proxy') !== '1') {
       return NextResponse.json(
         { fallback: 'embed', embedUrl: embedPlayerUrl(dramaId, episode) },
-        { status: 409, headers: { 'Cache-Control': 'no-store' } },
+        { status: 409, headers: { 'Cache-Control': 'public, max-age=15, s-maxage=60, stale-while-revalidate=300' } },
       )
     }
 
@@ -107,7 +107,9 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',
-        'Cache-Control': 'private, max-age=60',
+        // Episode playlists are VOD manifests. Share the rewritten manifest briefly at the CDN so
+        // every viewer does not repeat the upstream fetch and browser-access probes.
+        'Cache-Control': 'public, max-age=15, s-maxage=60, stale-while-revalidate=300',
       },
     })
   } catch (error) {
