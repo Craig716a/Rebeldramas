@@ -1,3 +1,4 @@
+import { after } from 'next/server'
 import { eq, sql } from 'drizzle-orm'
 import { ensureEpisodes } from './catalog'
 import { getDb } from './db'
@@ -32,12 +33,6 @@ function browserHeaders(): Record<string, string> {
   }
 }
 
-/**
- * A mirror's playlist can only be loaded by hls.js in the viewer's browser when
- * the mirror itself grants CORS to our origin and every playlist/segment it
- * references does too. Probing this once and storing the verdict keeps every
- * playback decision out of the Worker's request path.
- */
 async function probeDirectPlayback(
   episodeUrl: string,
 ): Promise<{ mode: PlaybackMode; preferredHost: string | null }> {
@@ -105,10 +100,6 @@ async function loadStoredEpisodes(dramaId: string): Promise<StoredEpisode[]> {
     .orderBy(dramaEpisodes.number)
 }
 
-/**
- * Probes a drama's first episode once, then stores the playback verdict and the
- * per-episode direct media URL for every episode of that drama.
- */
 export async function evaluateDramaPlayback(
   dramaId: string,
   episodes: Array<{ number: number; url: string }>,
@@ -166,10 +157,24 @@ export async function getPlaybackPlan(dramaId: string): Promise<PlaybackPlan | n
     (row) => !row.checkedAt || (row.playMode !== 'direct' && row.playMode !== 'embed'),
   )
   if (pending) {
-    return evaluateDramaPlayback(
+    const episodes = stored.map((row) => ({ number: row.number, url: row.url }))
+    // Never make a viewer wait for the upstream CORS probe. Start with the source
+    // embed immediately and persist the faster direct-play verdict after the response.
+    after(async () => {
+      try {
+        await evaluateDramaPlayback(dramaId, episodes)
+      } catch (error) {
+        console.error('[v0] Background playback evaluation failed:', dramaId, error)
+      }
+    })
+    return {
       dramaId,
-      stored.map((row) => ({ number: row.number, url: row.url })),
-    )
+      episodes: stored.map((row) => ({
+        number: row.number,
+        mode: 'embed',
+        url: absoluteUpstreamUrl(row.url),
+      })),
+    }
   }
 
   return {
