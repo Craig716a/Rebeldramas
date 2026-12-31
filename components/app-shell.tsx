@@ -1,8 +1,8 @@
 'use client'
 
-import { AlertCircle, CheckCircle2, Info, Loader2, RotateCw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, Loader2, RotateCw, Youtube, X } from 'lucide-react'
 import Image from 'next/image'
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import useSWR from 'swr'
 import { BottomNav, type Tab } from '@/components/bottom-nav'
 import { ForYouView } from '@/components/for-you-view'
@@ -25,6 +25,9 @@ import { cn } from '@/lib/utils'
 type Payload = { state: ViewerState }
 
 type Toast = { id: number; message: string; tone: 'info' | 'success' | 'error' }
+
+const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/@rebeldramas'
+const YOUTUBE_WELCOME_KEY = 'rebel-dramas-youtube-welcome-seen'
 
 async function fetcher(url: string): Promise<Payload> {
   const response = await fetch(url, { cache: 'no-store' })
@@ -59,6 +62,7 @@ export function AppShell({
   const [tab, setTab] = useState<Tab>(initialPlay ? 'forYou' : 'home')
   const [feedImmersive, setFeedImmersive] = useState(false)
   const [vipOpen, setVipOpen] = useState(false)
+  const [welcomeOpen, setWelcomeOpen] = useState(false)
   const [launchRequest, setLaunchRequest] = useState<{
     dramaId: string
     episode?: number
@@ -74,6 +78,25 @@ export function AppShell({
   const dataRef = useRef<Payload | undefined>(data)
   dataRef.current = data
   const state = data?.state
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(YOUTUBE_WELCOME_KEY) !== 'seen') {
+        setWelcomeOpen(true)
+      }
+    } catch {
+      setWelcomeOpen(true)
+    }
+  }, [])
+
+  const dismissWelcome = useCallback(() => {
+    try {
+      window.localStorage.setItem(YOUTUBE_WELCOME_KEY, 'seen')
+    } catch {
+      // Dismiss for the current visit even if browser storage is unavailable.
+    }
+    setWelcomeOpen(false)
+  }, [])
 
   const notify = useCallback<Notify>((message, tone = 'info') => {
     const id = ++toastCounter.current
@@ -184,6 +207,70 @@ export function AppShell({
             {!hideNav && <BottomNav tab={tab} onChange={navigate} />}
 
             <VipSheet open={vipOpen} onClose={() => setVipOpen(false)} />
+
+            {welcomeOpen && (
+              <div
+                className="absolute inset-0 z-[80] flex items-center justify-center bg-black/85 px-5 py-8 backdrop-blur-md"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="youtube-welcome-title"
+                aria-describedby="youtube-welcome-description"
+              >
+                <div className="relative w-full max-w-[360px] overflow-hidden rounded-[28px] border border-white/10 bg-[#111114] px-6 pb-6 pt-8 text-center shadow-2xl">
+                  <button
+                    type="button"
+                    onClick={dismissWelcome}
+                    aria-label="Maybe later"
+                    className="absolute right-3 top-3 grid size-9 place-items-center rounded-full text-white/55 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  >
+                    <X className="size-5" aria-hidden="true" />
+                  </button>
+                  <Image
+                    src="/logo.png"
+                    alt="Rebel Dramas"
+                    width={64}
+                    height={64}
+                    className="mx-auto size-16 rounded-2xl object-cover"
+                    priority
+                  />
+                  <p className="mt-5 font-display text-[13px] font-bold tracking-[0.22em] text-primary">
+                    REBEL DRAMAS
+                  </p>
+                  <h1
+                    id="youtube-welcome-title"
+                    className="mt-3 font-display text-3xl uppercase leading-tight tracking-wide text-white"
+                  >
+                    Support our channel
+                  </h1>
+                  <p
+                    id="youtube-welcome-description"
+                    className="mt-3 text-sm leading-relaxed text-white/65"
+                  >
+                    Subscribe to our YouTube channel for the latest dramas, new releases and updates.
+                  </p>
+                  <a
+                    href={YOUTUBE_CHANNEL_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={dismissWelcome}
+                    className="mt-7 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#ff0033] px-5 text-sm font-bold text-white shadow-lg shadow-red-950/30 transition hover:bg-[#e6002e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#111114]"
+                  >
+                    <Youtube className="size-5" aria-hidden="true" />
+                    Subscribe on YouTube
+                  </a>
+                  <button
+                    type="button"
+                    onClick={dismissWelcome}
+                    className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-sm font-semibold text-white/80 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  >
+                    Maybe later
+                  </button>
+                  <p className="mt-4 text-[11px] leading-relaxed text-white/40">
+                    Subscribing is optional. You can watch either way.
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div
               aria-live="polite"
