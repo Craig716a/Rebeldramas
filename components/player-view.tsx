@@ -24,11 +24,6 @@ import { cn } from '@/lib/utils'
 
 const SPEEDS = [1, 1.25, 1.5, 2]
 
-// How long a pre-roll may hold the episode before it is abandoned. The episode
-// itself already buffers in the background, so missing fill or a slow ad
-// network only costs this budget instead of stalling playback.
-const PRE_ROLL_WAIT_MS = 3_000
-
 // Each progress save is a POST /api/state that runs as a Worker request, so the
 // periodic checkpoint is kept coarse. Pause, seek, episode switches, exit and
 // tab-hide still flush immediately, so at most this many seconds of position is
@@ -180,9 +175,10 @@ export function PlayerView({
     }
   }, [])
 
-  // Pre-roll: ask HilltopAds for an ad when a drama opens, but never let the
-  // request hold the episode. The stream loads underneath the whole time; the
-  // pre-roll only decides whether an ad is shown before playback is released.
+  // Pre-roll: ask HilltopAds for an ad when a drama opens and wait for its
+  // answer before releasing playback, so a returning ad is never discarded for
+  // being slower than a few seconds. The stream still buffers underneath, and
+  // the VAST request itself is bounded by its own timeout and retries.
   const adFree = state.profile.adFree
   useEffect(() => {
     if (adFree) {
@@ -202,30 +198,18 @@ export function PlayerView({
       setPreRollDone(true)
     }
 
-    const decision = new Promise<{ status: 'ad'; ad: VastAd } | null>((resolve) => {
-      let settled = false
-      const settle = (value: { status: 'ad'; ad: VastAd } | null) => {
-        if (settled) return
-        settled = true
-        window.clearTimeout(timer)
-        resolve(value)
-      }
-      const timer = window.setTimeout(() => settle(null), PRE_ROLL_WAIT_MS)
-      loadInterstitialAd().then(
-        (result) => settle(result.status === 'ad' ? result : null),
-        () => settle(null),
-      )
-    })
-
-    void decision.then((result) => {
-      if (!mountedRef.current) return
-      if (result) {
-        preRollRef.current = true
-        setAd(result.ad)
-        return
-      }
-      releasePlayback()
-    })
+    void loadInterstitialAd().then(
+      (result) => {
+        if (!mountedRef.current) return
+        if (result.status === 'ad') {
+          preRollRef.current = true
+          setAd(result.ad)
+          return
+        }
+        releasePlayback()
+      },
+      () => releasePlayback(),
+    )
   }, [adFree])
 
   // One silent restart before showing the error screen: most failures are a
