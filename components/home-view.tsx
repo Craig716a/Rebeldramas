@@ -2,7 +2,7 @@
 
 import { Crown, Flame, Loader2, Search, SlidersHorizontal } from 'lucide-react'
 import Image from 'next/image'
-import Link from 'next/link'
+import { SiteLink as Link } from '@/components/site-link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
 import { SearchOverlay } from '@/components/search-overlay'

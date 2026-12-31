@@ -2,6 +2,7 @@ import { inArray, sql } from 'drizzle-orm'
 import { seedMissingEpisodes } from './catalog'
 import { getDb } from './db'
 import { dramas } from './db/schema'
+import { evaluatePendingPlayback } from './playback'
 
 const ORIGIN = 'https://dramabee.app'
 const USER_AGENT =
@@ -234,6 +235,7 @@ async function runSyncPass(
   if (newCards.length > 0 && seedBudgetMs > 0) {
     try {
       await seedMissingEpisodes(newCards.length, seedBudgetMs)
+      await evaluatePendingPlayback(newCards.length, Math.min(seedBudgetMs, 2500))
     } catch (error) {
       console.error('[v0] Episode seeding failed:', error)
     }
@@ -303,6 +305,7 @@ export async function syncCatalogNow(): Promise<CatalogSyncResult> {
   const result = await startPass(FULL_BUDGET_MS, FULL_PAGE_LIMIT, FULL_SEED_BUDGET_MS)
   try {
     await seedMissingEpisodes(48, FULL_SEED_BUDGET_MS)
+    await evaluatePendingPlayback(12, 8000)
   } catch (error) {
     console.error('[v0] Episode seeding failed:', error)
   }

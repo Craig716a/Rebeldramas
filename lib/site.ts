@@ -45,3 +45,15 @@ export function dramaPath(id: string): string {
 export function playPath(id: string, episode = 1): string {
   return `/?play=${encodeURIComponent(id)}&episode=${episode}`
 }
+
+export const EMBED_ORIGIN = 'https://dramabee.app'
+
+/**
+ * DramaBee's own watch page for an episode. Mirrors that refuse the viewer's
+ * browser (no CORS grant or a hotlink referer check) can only be played
+ * directly from the source origin, so those episodes open here instead of
+ * relaying every segment through the Worker.
+ */
+export function embedPlayerUrl(dramaId: string, episode = 1): string {
+  return `${EMBED_ORIGIN}/drama/${encodeURIComponent(dramaId)}?ep=${Math.max(1, Math.floor(episode))}`
+}

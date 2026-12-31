@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { SiteLink as Link } from '@/components/site-link'
 import { Play } from 'lucide-react'
 import { SeoShell } from '@/components/seo/seo-shell'
 import { GENRES, genrePath } from '@/lib/genres'

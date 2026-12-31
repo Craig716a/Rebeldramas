@@ -4,6 +4,8 @@ import { AppShell } from '@/components/app-shell'
 import { HomeSeo } from '@/components/home-seo'
 import { listCatalog, listGenreSummaries, listTropes, type GenreSummary } from '@/lib/catalog'
 import { DRAMA_ID_PATTERN, type Drama } from '@/lib/dramas'
+import { getPlaybackPlan } from '@/lib/playback'
+import type { PlaybackPlan } from '@/lib/playback-types'
 import { buildOgImageUrl, INDEXABLE_ROBOTS, SITE_LOCALE, SITE_NAME, SITE_URL } from '@/lib/site'
 import { getViewerState, isViewerId, VIEWER_COOKIE } from '@/lib/state'
 import type { ViewerState } from '@/lib/types'
@@ -75,6 +77,15 @@ export default async function Page({
   const params = await searchParams
   const initialPlay = parsePlayRequest(params)
 
+  let initialPlayback: PlaybackPlan | null = null
+  if (initialPlay) {
+    try {
+      initialPlayback = await getPlaybackPlan(initialPlay.dramaId)
+    } catch (error) {
+      console.error('[v0] Playback plan preload failed:', error)
+    }
+  }
+
   let initialFeed: CatalogResponse | null = null
   let featured: Drama[] = []
   let genres: GenreSummary[] = []
@@ -96,6 +107,7 @@ export default async function Page({
     <AppShell
       initialState={initialState}
       initialPlay={initialPlay}
+      initialPlayback={initialPlayback}
       initialFeed={initialFeed}
       homeSeo={<HomeSeo featured={featured} genres={genres} totalDramas={initialFeed?.total ?? null} />}
     />

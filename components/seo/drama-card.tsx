@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { SiteLink as Link } from '@/components/site-link'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
 import type { Drama } from '@/lib/dramas'
 import { dramaPath, playPath } from '@/lib/site'

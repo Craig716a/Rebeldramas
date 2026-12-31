@@ -5,7 +5,7 @@ import { useHls } from '@/lib/use-hls'
 import { cn } from '@/lib/utils'
 
 type PreviewVideoProps = {
-  dramaId: string
+  src: string | null
   poster: string
   className?: string
   sound?: boolean
@@ -15,7 +15,7 @@ type PreviewVideoProps = {
 }
 
 export function PreviewVideo({
-  dramaId,
+  src,
   poster,
   className,
   sound = false,
@@ -35,15 +35,18 @@ export function PreviewVideo({
 
   useEffect(() => {
     setFailed(false)
-  }, [dramaId])
+  }, [src])
 
-  useHls(videoRef, failed ? null : `/api/hls/${dramaId}/1`, {
+  // The preview URL is stored with the catalog, so the teaser streams straight
+  // from the mirror and costs no Worker requests. Without one, only the poster
+  // is shown.
+  useHls(videoRef, failed ? null : src, {
     onError: () => setFailed(true),
   })
 
   useEffect(() => {
     const video = videoRef.current
-    if (!video) return
+    if (!video || !src) return
     let cancelled = false
 
     const start = async () => {
@@ -61,9 +64,11 @@ export function PreviewVideo({
       }
 
       video.muted = true
-      if (soundRef.current && !cancelled) onAudioBlockedRef.current?.(true)
       try {
         await video.play()
+        // Only offer the sound prompt when muted playback actually started;
+        // a skipped preview (no stream) must keep showing just the poster.
+        if (soundRef.current && !cancelled) onAudioBlockedRef.current?.(true)
       } catch {
         // The stream may not be buffered yet; loadeddata/canplay will try again.
       }
@@ -88,9 +93,9 @@ export function PreviewVideo({
       video.removeEventListener('loadeddata', handleReady)
       video.removeEventListener('canplay', handleReady)
     }
-  }, [dramaId, failed, paused, soundRetry, sound])
+  }, [src, failed, paused, soundRetry, sound])
 
-  if (failed) return null
+  if (failed || !src) return null
 
   return (
     <video

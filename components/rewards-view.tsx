@@ -43,6 +43,8 @@ export function RewardsView() {
   const mountedRef = useRef(true)
   const { data: picksData } = useSWR<CatalogResponse>('/api/catalog?section=new&limit=3', jsonFetcher, {
     revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
   })
   const picks = picksData?.dramas ?? []
   const activeDay = ((Math.max(profile.streak, 1) - 1) % 7) + 1

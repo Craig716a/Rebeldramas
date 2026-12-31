@@ -59,6 +59,9 @@ export const dramaEpisodes = pgTable(
     host: text('host').notNull(),
     url: text('url').notNull(),
     fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+    playMode: text('play_mode'),
+    playUrl: text('play_url'),
+    checkedAt: timestamp('checked_at', { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.dramaId, table.number] })],
 )

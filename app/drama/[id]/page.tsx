@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
+import { SiteLink as Link } from '@/components/site-link'
 import { notFound } from 'next/navigation'
 import { ChevronRight, Play } from 'lucide-react'
 import { PosterImage } from '@/components/drama-bits'

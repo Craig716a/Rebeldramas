@@ -1,5 +1,5 @@
 import { ChevronRight, Play } from 'lucide-react'
-import Link from 'next/link'
+import { SiteLink as Link } from '@/components/site-link'
 import { HomeFeaturedCard } from '@/components/home-featured-card'
 import { JsonLd } from '@/components/seo/json-ld'
 import type { GenreSummary } from '@/lib/catalog'

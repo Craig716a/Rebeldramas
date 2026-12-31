@@ -22,7 +22,7 @@ export type CatalogQueryResult = {
 
 type DramaRow = typeof dramas.$inferSelect
 
-function toDrama(row: DramaRow, tropeName?: string): Drama {
+function toDrama(row: DramaRow, tropeName?: string, previewUrl?: string): Drama {
   return {
     id: row.id,
     title: row.title,
@@ -32,7 +32,29 @@ function toDrama(row: DramaRow, tropeName?: string): Drama {
     primaryTrope: tropeName,
     synopsis: row.synopsis,
     releaseDate: row.releaseDate ? row.releaseDate.toISOString() : null,
+    previewUrl: previewUrl ?? null,
   }
+}
+
+// Only dramas whose first episode was verified as directly playable in a
+// browser get a cover preview URL; everything else keeps just the poster.
+async function previewUrlsByDrama(ids: string[]): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  if (ids.length === 0) return map
+  const rows = await getDb()
+    .select({ dramaId: dramaEpisodes.dramaId, playUrl: dramaEpisodes.playUrl })
+    .from(dramaEpisodes)
+    .where(
+      and(
+        inArray(dramaEpisodes.dramaId, ids),
+        eq(dramaEpisodes.number, 1),
+        eq(dramaEpisodes.playMode, 'direct'),
+      ),
+    )
+  for (const row of rows) {
+    if (row.playUrl) map.set(row.dramaId, row.playUrl)
+  }
+  return map
 }
 
 async function tropeNamesByDrama(ids: string[]): Promise<Map<string, string[]>> {
@@ -84,11 +106,12 @@ export async function listCatalog(params: ListParams): Promise<CatalogQueryResul
     const ids = params.ids.slice(0, 60)
     const rows = await getDb().select().from(dramas).where(inArray(dramas.id, ids))
     const withTropes = await tropeNamesByDrama(rows.map((row) => row.id))
+    const withPreviews = await previewUrlsByDrama(rows.map((row) => row.id))
     const byId = new Map(rows.map((row) => [row.id, row]))
     const ordered = ids
       .map((id) => byId.get(id))
       .filter((row): row is DramaRow => Boolean(row))
-      .map((row) => toDrama(row, withTropes.get(row.id)?.[0]))
+      .map((row) => toDrama(row, withTropes.get(row.id)?.[0], withPreviews.get(row.id)))
     return { dramas: ordered, total: ordered.length, page: 0, limit: ids.length, hasMore: false }
   }
 
@@ -138,7 +161,8 @@ export async function listCatalog(params: ListParams): Promise<CatalogQueryResul
     .offset(page * limit)
 
   const withTropes = await tropeNamesByDrama(rows.map((row) => row.id))
-  const list = rows.map((row) => toDrama(row, withTropes.get(row.id)?.[0]))
+  const withPreviews = await previewUrlsByDrama(rows.map((row) => row.id))
+  const list = rows.map((row) => toDrama(row, withTropes.get(row.id)?.[0], withPreviews.get(row.id)))
 
   return {
     dramas: list,
@@ -186,8 +210,9 @@ export async function listGenreDramas(
     .offset(page * limit)
 
   const withTropes = await tropeNamesByDrama(rows.map((row) => row.id))
+  const withPreviews = await previewUrlsByDrama(rows.map((row) => row.id))
   return {
-    dramas: rows.map((row) => toDrama(row, withTropes.get(row.id)?.[0])),
+    dramas: rows.map((row) => toDrama(row, withTropes.get(row.id)?.[0], withPreviews.get(row.id))),
     total: count,
     page,
     limit,
@@ -283,7 +308,8 @@ export async function listRelatedDramas(
 
   const ordered = [...picked.values()].slice(0, limit)
   const withTropes = await tropeNamesByDrama(ordered.map((row) => row.id))
-  return ordered.map((row) => toDrama(row, withTropes.get(row.id)?.[0]))
+  const withPreviews = await previewUrlsByDrama(ordered.map((row) => row.id))
+  return ordered.map((row) => toDrama(row, withTropes.get(row.id)?.[0], withPreviews.get(row.id)))
 }
 
 export async function listDramaSitemapEntries(): Promise<Array<{ id: string; syncedAt: Date }>> {
@@ -358,8 +384,9 @@ export async function getDramaDetail(id: string): Promise<Drama | null> {
   }
 
   const withTropes = await tropeNamesByDrama([id])
+  const withPreviews = await previewUrlsByDrama([id])
   return {
-    ...toDrama({ ...row, synopsis }, withTropes.get(id)?.[0]),
+    ...toDrama({ ...row, synopsis }, withTropes.get(id)?.[0], withPreviews.get(id)),
     tropes: withTropes.get(id) ?? [],
   }
 }
@@ -420,7 +447,14 @@ async function storeEpisodes(dramaId: string, rows: EpisodeRow[]): Promise<void>
         .values(rows.slice(offset, offset + EPISODE_CHUNK).map((item) => ({ dramaId, ...item })))
         .onConflictDoUpdate({
           target: [dramaEpisodes.dramaId, dramaEpisodes.number],
-          set: { host: sql`excluded.host`, url: sql`excluded.url`, fetchedAt: sql`now()` },
+          set: {
+            host: sql`excluded.host`,
+            url: sql`excluded.url`,
+            fetchedAt: sql`now()`,
+            playMode: sql`null`,
+            playUrl: sql`null`,
+            checkedAt: sql`null`,
+          },
         })
     }
     await tx
