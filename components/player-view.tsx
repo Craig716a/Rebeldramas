@@ -17,8 +17,10 @@ import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
 import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
+import type { PlaybackPlan } from '@/lib/playback-types'
 import { embedPlayerUrl } from '@/lib/site'
-import { useHls } from '@/lib/use-hls'
+import { prefersNativeHls, useHls } from '@/lib/use-hls'
+import { usePlaybackPlan } from '@/lib/use-playback'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
 import { cn } from '@/lib/utils'
 
@@ -36,6 +38,7 @@ type PlayerViewProps = {
   drama: Drama
   initialEpisode: number
   initialSeconds: number
+  initialPlayback?: PlaybackPlan | null
   onExit: () => void
   onNextDrama: () => void
 }
@@ -117,6 +120,7 @@ export function PlayerView({
   drama,
   initialEpisode,
   initialSeconds,
+  initialPlayback,
   onExit,
   onNextDrama,
 }: PlayerViewProps) {
@@ -125,6 +129,8 @@ export function PlayerView({
   const pref = preferenceOf(state, drama.id)
 
   const [episode, setEpisode] = useState(() => Math.min(Math.max(initialEpisode, 1), total))
+  const [nativeHls, setNativeHls] = useState(false)
+  const { data: playbackPlan, error: playbackError } = usePlaybackPlan(drama.id, initialPlayback)
   const [token, setToken] = useState(0)
   const [currentTime, setCurrentTime] = useState(() => Math.max(0, initialSeconds))
   const [duration, setDuration] = useState(0)
@@ -212,19 +218,8 @@ export function PlayerView({
     )
   }, [adFree])
 
-  // One silent restart before showing the error screen: most failures are a
-  // single stalled mirror response, not a dead episode.
-  const failVideo = useCallback(() => {
-    if (autoRetryRef.current < 1) {
-      autoRetryRef.current += 1
-      setBuffering(true)
-      setPlaying(false)
-      setToken((value) => value + 1)
-      return
-    }
-    setVideoError(true)
-    setBuffering(false)
-    setPlaying(false)
+  useEffect(() => {
+    setNativeHls(prefersNativeHls())
   }, [])
 
   // The mirror refuses this browser and relaying its segments through the
@@ -249,9 +244,38 @@ export function PlayerView({
     )
   }, [drama.id, runAction, total])
 
-  useHls(videoRef, embedUrl ? null : `/api/hls/${drama.id}/${episode}`, {
+  // One silent restart before handing the episode to the embed player: most
+  // failures are a single stalled mirror response, not a dead episode.
+  const failVideo = useCallback(() => {
+    if (autoRetryRef.current < 1) {
+      autoRetryRef.current += 1
+      setBuffering(true)
+      setPlaying(false)
+      setToken((value) => value + 1)
+      return
+    }
+    showEmbedPlayer()
+  }, [showEmbedPlayer])
+
+  // Every episode URL comes from the plan stored in the app's database, so the
+  // player never asks the Worker for a playlist or a segment. Safari can also
+  // play mirrors that only allow native HLS; everything else falls back to the
+  // source site's own embed player.
+  const planEntry = playbackPlan?.episodes.find((item) => item.number === episode) ?? null
+  const directSrc = planEntry?.mode === 'direct' ? planEntry.url : null
+  const nativeSrc = planEntry?.mode === 'embed' && nativeHls ? planEntry.url : null
+  const streamSrc = directSrc ?? nativeSrc
+  const playbackResolved = Boolean(playbackPlan) || Boolean(playbackError)
+  const needsEmbed = playbackResolved && !streamSrc
+
+  useEffect(() => {
+    if (!needsEmbed || embedUrl) return
+    showEmbedPlayer()
+  }, [needsEmbed, embedUrl, showEmbedPlayer])
+
+  useHls(videoRef, embedUrl ? null : streamSrc, {
     version: token,
-    enabled: !embedUrl,
+    enabled: !embedUrl && Boolean(streamSrc),
     onError: failVideo,
     onEmbed: showEmbedPlayer,
   })

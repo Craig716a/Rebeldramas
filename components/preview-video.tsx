@@ -5,7 +5,7 @@ import { useHls } from '@/lib/use-hls'
 import { cn } from '@/lib/utils'
 
 type PreviewVideoProps = {
-  dramaId: string
+  src: string | null
   poster: string
   className?: string
   sound?: boolean
@@ -15,7 +15,7 @@ type PreviewVideoProps = {
 }
 
 export function PreviewVideo({
-  dramaId,
+  src,
   poster,
   className,
   sound = false,
@@ -35,18 +35,18 @@ export function PreviewVideo({
 
   useEffect(() => {
     setFailed(false)
-  }, [dramaId])
+  }, [src])
 
-  // `preview=1` tells the playlist route to answer 204 when the mirror refuses
-  // browsers instead of asking for an embed fallback, so a decorative cover
-  // teaser can never start a relay or a framed page. The poster stays instead.
-  useHls(videoRef, failed ? null : `/api/hls/${dramaId}/1?preview=1`, {
+  // The preview URL is stored with the catalog, so the teaser streams straight
+  // from the mirror and costs no Worker requests. Without one, only the poster
+  // is shown.
+  useHls(videoRef, failed ? null : src, {
     onError: () => setFailed(true),
   })
 
   useEffect(() => {
     const video = videoRef.current
-    if (!video) return
+    if (!video || !src) return
     let cancelled = false
 
     const start = async () => {
@@ -93,9 +93,9 @@ export function PreviewVideo({
       video.removeEventListener('loadeddata', handleReady)
       video.removeEventListener('canplay', handleReady)
     }
-  }, [dramaId, failed, paused, soundRetry, sound])
+  }, [src, failed, paused, soundRetry, sound])
 
-  if (failed) return null
+  if (failed || !src) return null
 
   return (
     <video

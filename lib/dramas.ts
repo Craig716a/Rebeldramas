@@ -10,6 +10,7 @@ export type Drama = {
   synopsis?: string | null
   tropes?: string[]
   releaseDate?: string | null
+  previewUrl?: string | null
 }
 
 export const DRAMA_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,119}$/

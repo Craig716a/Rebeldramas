@@ -10,6 +10,20 @@ type UseHlsOptions = {
   onEmbed?: () => void
 }
 
+/**
+ * Safari's native HLS player (iOS and macOS) fetches media outside CORS, so it
+ * can play mirrors that refuse cross-origin XHR from hls.js. Other browsers
+ * need the mirror to grant CORS and use hls.js with the stored direct URL.
+ */
+export function prefersNativeHls(): boolean {
+  if (typeof document === 'undefined') return false
+  const video = document.createElement('video')
+  const canPlay = video.canPlayType('application/vnd.apple.mpegurl') !== ''
+  if (!Hls.isSupported()) return true
+  const isSafari = /^((?!chrome|chromium|android|firefox|edg).)*safari/i.test(navigator.userAgent)
+  return canPlay && isSafari
+}
+
 // Backoff before reloading the manifest so a brief network stall does not turn
 // into the fatal "Scene interrupted" screen.
 const RETRY_DELAYS_MS = [400, 1_000, 2_000, 3_500]
@@ -34,46 +48,11 @@ export function useHls(
     const video = videoRef.current
     if (!video || !src || !enabled) return
 
-    // Safari's native HLS player (iOS and macOS) fetches media outside CORS and
-    // without MSE, so segments go straight from the mirror to the viewer even
-    // when the mirror refuses cross-origin XHR. `native=1` tells the playlist
-    // route not to demand a CORS grant. Other browsers keep hls.js.
-    const canPlayHlsNatively = video.canPlayType('application/vnd.apple.mpegurl') !== ''
-    const isSafari = /^((?!chrome|chromium|android|firefox|edg).)*safari/i.test(navigator.userAgent)
-    if (!Hls.isSupported() || (canPlayHlsNatively && isSafari)) {
-      const nativeSrc = `${src}${src.includes('?') ? '&' : '?'}native=1`
-      let cancelled = false
-
-      // A media element cannot read an HTTP status, so the playlist decision is
-      // read with fetch first: 409 (or a declined preview) means the episode
-      // belongs in the embed player. Reading the body also stores the playlist
-      // in the HTTP cache, so the element usually loads it without a new
-      // Worker request.
-      const start = async () => {
-        try {
-          const response = await fetch(nativeSrc, {
-            headers: { Accept: 'application/vnd.apple.mpegurl' },
-          })
-          if (cancelled) {
-            response.body?.cancel().catch(() => {})
-            return
-          }
-          if (response.status === 409 || response.status === 204) {
-            response.body?.cancel().catch(() => {})
-            if (onEmbedRef.current) onEmbedRef.current()
-            else onErrorRef.current?.()
-            return
-          }
-          await response.text().catch(() => {})
-        } catch {
-          // The media element reports its own error if the network is down.
-        }
-        if (!cancelled) video.src = nativeSrc
-      }
-      void start()
-
+    // The playback plan already stores the exact media URL, so native HLS just
+    // points the element at it — no Worker request is made for video at all.
+    if (prefersNativeHls()) {
+      video.src = src
       return () => {
-        cancelled = true
         video.removeAttribute('src')
         video.load()
       }
