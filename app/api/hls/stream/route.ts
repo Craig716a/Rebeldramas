@@ -60,6 +60,7 @@ export async function GET(request: Request) {
       }
       const url = new URL(request.url)
       const { body } = await rewritePlaylistForPlayback(text, target, url.origin, {
+        forceProxy: true,
         native: url.searchParams.get('native') === '1',
       })
       return new NextResponse(body, {
