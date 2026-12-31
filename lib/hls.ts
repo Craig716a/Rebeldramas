@@ -90,6 +90,37 @@ export async function fetchUpstreamMedia(
   throw lastError instanceof Error ? lastError : new Error(`Media request failed: ${url}`)
 }
 
+// myDramaWave serves one media path from every edge hostname, but only some
+// edge hosts send an Access-Control-Allow-Origin grant (video-v6 and video-v81
+// never do). Asking a granting sibling for the same path keeps the episode
+// playing directly in the browser instead of relaying every segment through the
+// Worker or dropping to the embed player.
+const MYDRAMAWAVE_HOST = /^video-v\d+\.mydramawave\.com$/i
+const MYDRAMAWAVE_CORS_HOSTS = [
+  'video-v1.mydramawave.com',
+  'video-v7.mydramawave.com',
+  'video-v10.mydramawave.com',
+]
+
+/** Upstream URLs to try for a playlist, best first. Unrelated hosts pass through. */
+export function corsPreferredMediaUrls(url: string): string[] {
+  try {
+    const parsed = new URL(url)
+    if (!MYDRAMAWAVE_HOST.test(parsed.hostname)) return [url]
+    const current = parsed.hostname.toLowerCase()
+    const siblings = MYDRAMAWAVE_CORS_HOSTS.filter((host) => host !== current).map((host) => {
+      const swapped = new URL(parsed)
+      swapped.hostname = host
+      return swapped.toString()
+    })
+    return MYDRAMAWAVE_CORS_HOSTS.includes(current)
+      ? [parsed.toString(), ...siblings]
+      : [...siblings, parsed.toString()]
+  } catch {
+    return [url]
+  }
+}
+
 // Mirrors that list protocol-less paths are served through DramaBee's own origin.
 export function absoluteUpstreamUrl(url: string): string {
   if (url.startsWith('//')) return `https:${url}`
@@ -175,6 +206,9 @@ export function rewritePlaylist(text: string, baseUrl: string, { direct = false 
 // successful response without an Access-Control-Allow-Origin grant, or an
 // explicit denial (401/403/404/410/451). Timeouts, 429 and 5xx are `unknown`
 // and stay direct, so a temporary hiccup never moves an episode onto the Worker.
+// A playlist with any `proxy` decision is never relayed automatically: the
+// episode route answers 409 and the player opens DramaBee's embed player,
+// whose requests run from the source origin and need no relay at all.
 // ---------------------------------------------------------------------------
 
 const PROBE_TIMEOUT_MS = 6000

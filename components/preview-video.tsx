@@ -37,9 +37,9 @@ export function PreviewVideo({
     setFailed(false)
   }, [dramaId])
 
-  // `preview=1` tells the playlist route to answer 204 instead of handing out
-  // Worker-proxied segment URLs, so a decorative cover teaser can never stream
-  // video through the Worker. The poster stays when that happens.
+  // `preview=1` tells the playlist route to answer 204 when the mirror refuses
+  // browsers instead of asking for an embed fallback, so a decorative cover
+  // teaser can never start a relay or a framed page. The poster stays instead.
   useHls(videoRef, failed ? null : `/api/hls/${dramaId}/1?preview=1`, {
     onError: () => setFailed(true),
   })

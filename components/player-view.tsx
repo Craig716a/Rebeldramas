@@ -17,6 +17,7 @@ import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
 import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
+import { embedPlayerUrl } from '@/lib/site'
 import { useHls } from '@/lib/use-hls'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
 import { cn } from '@/lib/utils'
@@ -140,6 +141,7 @@ export function PlayerView({
   const [speed, setSpeed] = useState(1)
   const [episodesOpen, setEpisodesOpen] = useState(false)
   const [videoError, setVideoError] = useState(false)
+  const [embedUrl, setEmbedUrl] = useState<string | null>(null)
   const [ad, setAd] = useState<VastAd | null>(null)
   const [preRollDone, setPreRollDone] = useState(false)
 
@@ -227,9 +229,7 @@ export function PlayerView({
   }, [adFree])
 
   // One silent restart before showing the error screen: most failures are a
-  // single stalled mirror response, not a dead episode. This retries direct
-  // playback instead of forcing the Worker proxy (the hook only uses the proxy
-  // when the mirror genuinely blocks the browser).
+  // single stalled mirror response, not a dead episode.
   const failVideo = useCallback(() => {
     if (autoRetryRef.current < 1) {
       autoRetryRef.current += 1
@@ -243,9 +243,33 @@ export function PlayerView({
     setPlaying(false)
   }, [])
 
-  useHls(videoRef, `/api/hls/${drama.id}/${episode}`, {
+  // The mirror refuses this browser and relaying its segments through the
+  // Worker would cost a request per ~500 KB fragment. DramaBee's own player
+  // runs on the source origin, so the mirror accepts it as-is.
+  const showEmbedPlayer = useCallback(() => {
+    const target = Math.min(Math.max(episodeRef.current, 1), total)
+    setBuffering(false)
+    setPlaying(false)
+    setVideoError(false)
+    setEmbedUrl(embedPlayerUrl(drama.id, target))
+    void runAction(
+      { type: 'drama/progress', dramaId: drama.id, episode: target, seconds: 0 },
+      (current) => {
+        const saved = preferenceOf(current, drama.id)
+        return patchPreference(current, drama.id, {
+          progressEpisode: target,
+          progressSeconds: saved.progressEpisode === target ? saved.progressSeconds : 0,
+        })
+      },
+      { silent: true },
+    )
+  }, [drama.id, runAction, total])
+
+  useHls(videoRef, embedUrl ? null : `/api/hls/${drama.id}/${episode}`, {
     version: token,
+    enabled: !embedUrl,
     onError: failVideo,
+    onEmbed: showEmbedPlayer,
   })
 
   const reportProgress = useCallback(
@@ -316,6 +340,7 @@ export function PlayerView({
       setEnded(false)
       endedRef.current = false
       setVideoError(false)
+      setEmbedUrl(null)
       setBuffering(true)
       setPlaying(false)
       autoRetryRef.current = 0
@@ -575,6 +600,7 @@ export function PlayerView({
     pendingStartRef.current = timeRef.current
     autoRetryRef.current = 0
     setVideoError(false)
+    setEmbedUrl(null)
     setBuffering(true)
     setPlaying(false)
     setToken((value) => value + 1)
@@ -657,44 +683,60 @@ export function PlayerView({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <video
-        key={token}
-        ref={videoRef}
-        poster={drama.poster}
-        playsInline
-        preload="auto"
-        muted={muted}
-        onLoadedMetadata={handleLoadedMetadata}
-        onTimeUpdate={handleTimeUpdate}
-        onEnded={handleEnded}
-        onWaiting={() => setBuffering(true)}
-        onPlaying={() => {
-          setBuffering(false)
-          setPlaying(true)
-          setVideoError(false)
-        }}
-        onCanPlay={() => setBuffering(false)}
-        onPause={() => {
-          if (endedRef.current) return
-          setPlaying(false)
-          if (hasPlayedRef.current && timeRef.current > 0.5) {
-            reportProgress(episodeRef.current, timeRef.current)
-          }
-        }}
-        onError={handleMediaElementError}
-        className="absolute inset-0 size-full object-cover"
-      />
+      {embedUrl ? (
+        <iframe
+          key={embedUrl}
+          src={embedUrl}
+          title={`${drama.title} — Episode ${episode}`}
+          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="origin"
+          className="absolute inset-0 size-full border-0 bg-black"
+        />
+      ) : (
+        <video
+          key={token}
+          ref={videoRef}
+          poster={drama.poster}
+          playsInline
+          preload="auto"
+          muted={muted}
+          onLoadedMetadata={handleLoadedMetadata}
+          onTimeUpdate={handleTimeUpdate}
+          onEnded={handleEnded}
+          onWaiting={() => setBuffering(true)}
+          onPlaying={() => {
+            setBuffering(false)
+            setPlaying(true)
+            setVideoError(false)
+          }}
+          onCanPlay={() => setBuffering(false)}
+          onPause={() => {
+            if (endedRef.current) return
+            setPlaying(false)
+            if (hasPlayedRef.current && timeRef.current > 0.5) {
+              reportProgress(episodeRef.current, timeRef.current)
+            }
+          }}
+          onError={handleMediaElementError}
+          className="absolute inset-0 size-full object-cover"
+        />
+      )}
 
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-[3] h-36 bg-gradient-to-b from-black/85 via-black/35 to-transparent"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-[3] h-64 bg-gradient-to-t from-black via-black/70 to-transparent"
-      />
+      {!embedUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-[3] h-36 bg-gradient-to-b from-black/85 via-black/35 to-transparent"
+        />
+      )}
+      {!embedUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[3] h-64 bg-gradient-to-t from-black via-black/70 to-transparent"
+        />
+      )}
 
-      {!ended && !videoError && (
+      {!embedUrl && !ended && !videoError && (
         <button
           type="button"
           onClick={togglePlay}
@@ -703,19 +745,19 @@ export function PlayerView({
         />
       )}
 
-      {buffering && !videoError && !ended && (
+      {!embedUrl && buffering && !videoError && !ended && (
         <span className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid -translate-x-1/2 -translate-y-1/2 place-items-center text-white">
           <Loader2 className="size-8 animate-spin" aria-hidden="true" />
         </span>
       )}
 
-      {!playing && !buffering && !ended && !videoError && (
+      {!embedUrl && !playing && !buffering && !ended && !videoError && (
         <span className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md">
           <Play className="ml-1 size-7 fill-current" aria-hidden="true" />
         </span>
       )}
 
-      {audioBlocked && !ended && !videoError && (
+      {!embedUrl && audioBlocked && !ended && !videoError && (
         <button
           type="button"
           onClick={toggleSound}
@@ -726,7 +768,16 @@ export function PlayerView({
         </button>
       )}
 
-      <div className="absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/75 to-transparent px-4 pb-10 pt-4">
+      {/* The embed loads DramaBee's full watch page, so its own header sits
+          behind this bar. An opaque bar covers it and keeps our chrome clear. */}
+      <div
+        className={cn(
+          'absolute inset-x-0 top-0 z-20 flex items-center gap-3 px-4 pt-4',
+          embedUrl
+            ? 'border-b border-white/10 bg-background pb-7'
+            : 'bg-gradient-to-b from-black/75 to-transparent pb-10',
+        )}
+      >
         <button
           type="button"
           onClick={handleExit}
@@ -765,6 +816,7 @@ export function PlayerView({
         </RailButton>
       </div>
 
+      {!embedUrl && (
       <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-6">
         <input
           type="range"
@@ -803,8 +855,9 @@ export function PlayerView({
           </ControlPill>
         </div>
       </div>
+      )}
 
-      {videoError && (
+      {videoError && !embedUrl && (
         <div className="absolute inset-0 z-30 flex flex-col bg-black/85 px-6 pb-8 pt-4 backdrop-blur-md">
           <button
             type="button"
@@ -838,7 +891,7 @@ export function PlayerView({
 
       {ad && <AdInterstitial ad={ad} onClose={finishAd} />}
 
-      {showNextStory && (
+      {!embedUrl && showNextStory && (
         <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md">
           <Loader2 className="size-7 animate-spin text-primary" aria-hidden="true" />
           <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/75">

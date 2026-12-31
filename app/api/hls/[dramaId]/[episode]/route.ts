@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server'
 import { ensureEpisodes } from '@/lib/catalog'
 import { DRAMA_ID_PATTERN } from '@/lib/dramas'
-import { absoluteUpstreamUrl, fetchUpstreamMedia, isBlockedFromServer, rewritePlaylistForPlayback } from '@/lib/hls'
+import {
+  absoluteUpstreamUrl,
+  corsPreferredMediaUrls,
+  fetchUpstreamMedia,
+  isBlockedFromServer,
+  rewritePlaylistForPlayback,
+} from '@/lib/hls'
+import { embedPlayerUrl } from '@/lib/site'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -20,21 +27,30 @@ async function loadPlaylist(
   if (!target) return { ok: false, status: 404 }
 
   const playlistUrl = absoluteUpstreamUrl(target.url)
-  const upstream = await fetchUpstreamMedia(playlistUrl)
-  if (!upstream.ok) {
-    console.error('[v0] Playlist upstream rejected:', dramaId, episode, playlistUrl, upstream.status)
-    upstream.body?.cancel().catch(() => {})
-    return {
-      ok: false,
-      status: 502,
-      directUrl: isBlockedFromServer(upstream.status) ? playlistUrl : undefined,
+  let rejected: Response | null = null
+
+  for (const candidate of corsPreferredMediaUrls(playlistUrl)) {
+    const upstream = await fetchUpstreamMedia(candidate)
+    if (!upstream.ok) {
+      console.error('[v0] Playlist upstream rejected:', dramaId, episode, candidate, upstream.status)
+      rejected?.body?.cancel().catch(() => {})
+      rejected = upstream
+      continue
     }
+    const text = await upstream.text()
+    // A relative playlist resolves against whatever host served it, so the
+    // candidate that answered becomes the base for every segment URL.
+    if (!text.trimStart().startsWith('#EXTM3U')) continue
+    rejected?.body?.cancel().catch(() => {})
+    return { ok: true, body: text, playlistUrl: candidate }
   }
 
-  const text = await upstream.text()
-  if (!text.trimStart().startsWith('#EXTM3U')) return { ok: false, status: 502 }
-
-  return { ok: true, body: text, playlistUrl }
+  rejected?.body?.cancel().catch(() => {})
+  return {
+    ok: false,
+    status: 502,
+    directUrl: rejected && isBlockedFromServer(rejected.status) ? playlistUrl : undefined,
+  }
 }
 
 export async function GET(
@@ -70,9 +86,21 @@ export async function GET(
     })
 
     // Cover previews are decorative: when the mirror refuses browsers and every
-    // segment would be a Worker request, skip the preview and keep the poster.
+    // segment would need the Worker relay, skip the preview and keep the poster.
     if (url.searchParams.get('preview') === '1' && rewritten.proxied) {
       return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+    }
+
+    // Relaying segments through the Worker costs one request per ~500 KB
+    // fragment, so it never happens automatically. A 409 tells the player to
+    // swap in DramaBee's own embed player, which runs from the source origin
+    // and is allowed to load the mirror as-is. `?proxy=1` still asks for the
+    // relay explicitly.
+    if (rewritten.proxied && url.searchParams.get('proxy') !== '1') {
+      return NextResponse.json(
+        { fallback: 'embed', embedUrl: embedPlayerUrl(dramaId, episode) },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
+      )
     }
 
     return new NextResponse(rewritten.body, {

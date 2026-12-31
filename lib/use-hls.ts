@@ -7,25 +7,28 @@ type UseHlsOptions = {
   version?: number
   enabled?: boolean
   onError?: () => void
+  onEmbed?: () => void
 }
 
-// Backoff before retrying the stream the server picked (direct by default) so a
-// brief network stall does not turn into the fatal "Scene interrupted" screen.
-const DIRECT_RETRY_DELAYS_MS = [400, 1_000, 2_000, 3_500]
-// Backoff once playback has been moved onto the server proxy.
-const PROXY_RETRY_DELAYS_MS = [800, 2_000, 4_000]
+// Backoff before reloading the manifest so a brief network stall does not turn
+// into the fatal "Scene interrupted" screen.
+const RETRY_DELAYS_MS = [400, 1_000, 2_000, 3_500]
 const MAX_MEDIA_RECOVERIES = 3
-// A mirror that answers 401/403/451 is refusing this browser outright, so the
-// server proxy is the only way left to load the episode.
-const REFUSED_STATUSES = new Set([401, 403, 451])
+// 409 is the playlist route saying the mirror refuses the browser and every
+// segment would have to be relayed through the Worker; 401/403/451 mean the
+// mirror refused it after the probe expected otherwise. Both are handled by
+// the embed player instead of spending Worker requests on segments.
+const EMBED_STATUSES = new Set([401, 403, 409, 451])
 
 export function useHls(
   videoRef: RefObject<HTMLVideoElement | null>,
   src: string | null,
-  { version = 0, enabled = true, onError }: UseHlsOptions = {},
+  { version = 0, enabled = true, onError, onEmbed }: UseHlsOptions = {},
 ) {
   const onErrorRef = useRef(onError)
+  const onEmbedRef = useRef(onEmbed)
   onErrorRef.current = onError
+  onEmbedRef.current = onEmbed
 
   useEffect(() => {
     const video = videoRef.current
@@ -38,8 +41,39 @@ export function useHls(
     const canPlayHlsNatively = video.canPlayType('application/vnd.apple.mpegurl') !== ''
     const isSafari = /^((?!chrome|chromium|android|firefox|edg).)*safari/i.test(navigator.userAgent)
     if (!Hls.isSupported() || (canPlayHlsNatively && isSafari)) {
-      video.src = `${src}${src.includes('?') ? '&' : '?'}native=1`
+      const nativeSrc = `${src}${src.includes('?') ? '&' : '?'}native=1`
+      let cancelled = false
+
+      // A media element cannot read an HTTP status, so the playlist decision is
+      // read with fetch first: 409 (or a declined preview) means the episode
+      // belongs in the embed player. Reading the body also stores the playlist
+      // in the HTTP cache, so the element usually loads it without a new
+      // Worker request.
+      const start = async () => {
+        try {
+          const response = await fetch(nativeSrc, {
+            headers: { Accept: 'application/vnd.apple.mpegurl' },
+          })
+          if (cancelled) {
+            response.body?.cancel().catch(() => {})
+            return
+          }
+          if (response.status === 409 || response.status === 204) {
+            response.body?.cancel().catch(() => {})
+            if (onEmbedRef.current) onEmbedRef.current()
+            else onErrorRef.current?.()
+            return
+          }
+          await response.text().catch(() => {})
+        } catch {
+          // The media element reports its own error if the network is down.
+        }
+        if (!cancelled) video.src = nativeSrc
+      }
+      void start()
+
       return () => {
+        cancelled = true
         video.removeAttribute('src')
         video.load()
       }
@@ -78,49 +112,44 @@ export function useHls(
 
     let networkRetries = 0
     let mediaRecoveries = 0
-    let usingProxy = false
     let resumeAt = video.currentTime || 0
     let resumePlayback = false
     let destroyed = false
     let retryTimer: number | null = null
 
-    // Only the episode playlist route accepts `proxy=1`, which forces every
-    // segment through our Worker. Kept as a last resort, never the default.
-    const proxySrc =
-      src.startsWith('/api/hls/') && !src.startsWith('/api/hls/stream') && !/[?&]proxy=1(&|$)/.test(src)
-        ? `${src}${src.includes('?') ? '&' : '?'}proxy=1`
-        : null
-
-    const fail = () => {
-      if (destroyed) return
+    const stop = (): boolean => {
+      if (destroyed) return false
       destroyed = true
       hls.destroy()
-      onErrorRef.current?.()
+      return true
     }
 
-    const reload = (proxy: boolean): boolean => {
-      if (proxy && !proxySrc) return false
+    const fail = () => {
+      if (stop()) onErrorRef.current?.()
+    }
+
+    const fallBackToEmbed = () => {
+      if (stop()) onEmbedRef.current?.()
+    }
+
+    const reload = (): boolean => {
       resumeAt = video.currentTime || resumeAt
       resumePlayback = !video.paused
-      // Switching to the proxy starts with a fresh budget; retrying the same
-      // source keeps counting so a persistent failure can still run out.
-      if (proxy !== usingProxy) networkRetries = 0
-      usingProxy = proxy
       try {
-        hls.loadSource(proxy && proxySrc ? proxySrc : src)
+        hls.loadSource(src)
         return true
       } catch {
         return false
       }
     }
 
-    const scheduleRetry = (delay: number, proxy: boolean) => {
+    const scheduleRetry = (delay: number) => {
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       retryTimer = window.setTimeout(() => {
         retryTimer = null
         if (destroyed) return
         // A fresh manifest reload clears hls.js's penalty box for a failed level.
-        if (!reload(proxy)) fail()
+        if (!reload()) fail()
       }, delay)
     }
 
@@ -166,31 +195,23 @@ export function useHls(
 
       const status = Number(data.response?.code ?? 0)
 
-      // 204 means the playlist route declined to hand out Worker-proxied URLs
+      // 204 means the playlist route declined to hand out a Worker-relayed URL
       // (cover previews). Retrying would only spend more Worker requests.
       if (status === 204) {
         fail()
         return
       }
 
-      // Hotlink/CORS denial: retrying the mirror will not help this browser, so
-      // move straight to the Worker proxy (which sends DramaBee's referrer).
-      if (REFUSED_STATUSES.has(status) && !usingProxy && proxySrc) {
-        if (reload(true)) return
-      }
-
-      const delays = usingProxy ? PROXY_RETRY_DELAYS_MS : DIRECT_RETRY_DELAYS_MS
-      if (networkRetries < delays.length) {
-        const delay = delays[networkRetries]
-        networkRetries += 1
-        scheduleRetry(delay, usingProxy)
+      if (EMBED_STATUSES.has(status) && onEmbedRef.current) {
+        fallBackToEmbed()
         return
       }
 
-      // Direct playback kept failing after its own retries, so the proxy is
-      // genuinely the last option before showing the error screen.
-      if (!usingProxy && proxySrc) {
-        if (reload(true)) return
+      if (networkRetries < RETRY_DELAYS_MS.length) {
+        const delay = RETRY_DELAYS_MS[networkRetries]
+        networkRetries += 1
+        scheduleRetry(delay)
+        return
       }
 
       fail()
