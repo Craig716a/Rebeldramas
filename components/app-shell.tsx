@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertCircle, CheckCircle2, Info, Loader2, RotateCw, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, Loader2, RotateCw } from 'lucide-react'
 import Image from 'next/image'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import useSWR from 'swr'
@@ -217,14 +217,6 @@ export function AppShell({
                 aria-describedby="youtube-welcome-description"
               >
                 <div className="relative w-full max-w-[360px] overflow-hidden rounded-[28px] border border-white/10 bg-[#111114] px-6 pb-6 pt-8 text-center shadow-2xl">
-                  <button
-                    type="button"
-                    onClick={dismissWelcome}
-                    aria-label="Maybe later"
-                    className="absolute right-3 top-3 grid size-9 place-items-center rounded-full text-white/55 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                  >
-                    <X className="size-5" aria-hidden="true" />
-                  </button>
                   <Image
                     src="/logo.png"
                     alt="Rebel Dramas"
@@ -246,7 +238,7 @@ export function AppShell({
                     id="youtube-welcome-description"
                     className="mt-3 text-sm leading-relaxed text-white/65"
                   >
-                    Subscribe to our YouTube channel for the latest dramas, new releases and updates.
+                    Subscribe to our YouTube channel to continue to Rebel Dramas. Subscribing is optional.
                   </p>
                   <a
                     href={YOUTUBE_CHANNEL_URL}
@@ -256,18 +248,8 @@ export function AppShell({
                     className="mt-7 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#ff0033] px-5 text-sm font-bold text-white shadow-lg shadow-red-950/30 transition hover:bg-[#e6002e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#111114]"
                   >
                     <span aria-hidden="true" className="text-lg leading-none">▶</span>
-                    Subscribe on YouTube
+                    Subscribe to our channel to continue
                   </a>
-                  <button
-                    type="button"
-                    onClick={dismissWelcome}
-                    className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-sm font-semibold text-white/80 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                  >
-                    Maybe later
-                  </button>
-                  <p className="mt-4 text-[11px] leading-relaxed text-white/40">
-                    Subscribing is optional. You can watch either way.
-                  </p>
                 </div>
               </div>
             )}
