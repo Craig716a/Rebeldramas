@@ -17,19 +17,11 @@ import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
 import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
-import type { PlaybackPlan } from '@/lib/playback-types'
-import { prefersNativeHls, useHls } from '@/lib/use-hls'
-import { usePlaybackPlan } from '@/lib/use-playback'
+import { useHls } from '@/lib/use-hls'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
 import { cn } from '@/lib/utils'
 
 const SPEEDS = [1, 1.25, 1.5, 2]
-
-// Each progress save is a POST /api/state that runs as a Worker request, so the
-// periodic checkpoint is kept coarse. Pause, seek, episode switches, exit and
-// tab-hide still flush immediately, so at most this many seconds of position is
-// ever at risk.
-const PROGRESS_SAVE_INTERVAL_SECONDS = 20
 
 type PendingSwitch = { kind: 'episode'; episode: number } | { kind: 'next-drama' } | null
 
@@ -37,7 +29,6 @@ type PlayerViewProps = {
   drama: Drama
   initialEpisode: number
   initialSeconds: number
-  initialPlayback?: PlaybackPlan | null
   onExit: () => void
   onNextDrama: () => void
 }
@@ -119,7 +110,6 @@ export function PlayerView({
   drama,
   initialEpisode,
   initialSeconds,
-  initialPlayback,
   onExit,
   onNextDrama,
 }: PlayerViewProps) {
@@ -128,8 +118,6 @@ export function PlayerView({
   const pref = preferenceOf(state, drama.id)
 
   const [episode, setEpisode] = useState(() => Math.min(Math.max(initialEpisode, 1), total))
-  const [nativeHls, setNativeHls] = useState(false)
-  const { data: playbackPlan, error: playbackError } = usePlaybackPlan(drama.id, initialPlayback)
   const [token, setToken] = useState(0)
   const [currentTime, setCurrentTime] = useState(() => Math.max(0, initialSeconds))
   const [duration, setDuration] = useState(0)
@@ -141,8 +129,8 @@ export function PlayerView({
   const [speed, setSpeed] = useState(1)
   const [episodesOpen, setEpisodesOpen] = useState(false)
   const [videoError, setVideoError] = useState(false)
+  const [forceProxy, setForceProxy] = useState(false)
   const [ad, setAd] = useState<VastAd | null>(null)
-  const [preRollDone, setPreRollDone] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const pendingStartRef = useRef(Math.max(0, initialSeconds))
@@ -162,15 +150,14 @@ export function PlayerView({
   const mountedRef = useRef(true)
   const adGateRef = useRef(false)
   const pendingNextRef = useRef<PendingSwitch>(null)
-  const preRollRef = useRef(false)
-  const preRollStartedRef = useRef(false)
-  const playAllowedRef = useRef(false)
+  const forceProxyRef = useRef(false)
   const autoRetryRef = useRef(0)
 
   onExitRef.current = onExit
   onNextDramaRef.current = onNextDrama
   mutedRef.current = muted
   episodesOpenRef.current = episodesOpen
+  forceProxyRef.current = forceProxy
 
   useEffect(() => {
     mountedRef.current = true
@@ -179,70 +166,25 @@ export function PlayerView({
     }
   }, [])
 
-  // Pre-roll: ask HilltopAds for an ad when a drama opens and wait for its
-  // answer before releasing playback, so a returning ad is never discarded for
-  // being slower than a few seconds. The stream still buffers underneath, and
-  // the VAST request itself is bounded by its own timeout and retries.
-  const adFree = state.profile.adFree
-  useEffect(() => {
-    if (adFree) {
-      adGateRef.current = false
-      playAllowedRef.current = true
-      setPreRollDone(true)
-      return
-    }
-    if (preRollStartedRef.current) return
-    preRollStartedRef.current = true
-    adGateRef.current = true
-
-    const releasePlayback = () => {
-      if (!mountedRef.current) return
-      adGateRef.current = false
-      playAllowedRef.current = true
-      setPreRollDone(true)
-    }
-
-    void loadInterstitialAd().then(
-      (result) => {
-        if (!mountedRef.current) return
-        if (result.status === 'ad') {
-          preRollRef.current = true
-          setAd(result.ad)
-          return
-        }
-        releasePlayback()
-      },
-      () => releasePlayback(),
-    )
-  }, [adFree])
-
-  useEffect(() => {
-    setNativeHls(prefersNativeHls())
-  }, [])
-
-  // The mirror refuses this browser and relaying its segments through the
-  // Worker would cost a request per ~500 KB fragment. DramaBee's own player
-  // runs on the source origin, so the mirror accepts it as-is.
-  // Keep playback in Rebel Dramas' own video element. Proxy mode is explicit
-  // for mirrors that block cross-origin playback; no external watch-page iframe.
+  // One silent retry through the server-side segment proxy before showing the
+  // error screen: most playback failures are a single stalled mirror segment.
   const failVideo = useCallback(() => {
     if (autoRetryRef.current < 1) {
       autoRetryRef.current += 1
+      forceProxyRef.current = true
+      setForceProxy(true)
       setBuffering(true)
       setPlaying(false)
       setToken((value) => value + 1)
       return
     }
+    setVideoError(true)
     setBuffering(false)
     setPlaying(false)
-    setVideoError(true)
   }, [])
 
-  const streamSrc = `/api/hls/${drama.id}/${episode}?proxy=1${nativeHls ? '&native=1' : ''}`
-
-  useHls(videoRef, streamSrc, {
+  useHls(videoRef, `/api/hls/${drama.id}/${episode}${forceProxy ? '?proxy=1' : ''}`, {
     version: token,
-    enabled: true,
     onError: failVideo,
   })
 
@@ -288,15 +230,6 @@ export function PlayerView({
     }
   }, [])
 
-  // Metadata is often buffered before the pre-roll resolves, so playback is
-  // released here when handleLoadedMetadata already ran and held off.
-  useEffect(() => {
-    if (!preRollDone) return
-    const video = videoRef.current
-    if (!video || video.readyState < 1 || !video.paused || video.error) return
-    void attemptPlayback(video, !mutedRef.current)
-  }, [preRollDone, attemptPlayback])
-
   const goToEpisode = useCallback(
     (target: number): boolean => {
       const next = Math.min(Math.max(target, 1), total)
@@ -317,6 +250,8 @@ export function PlayerView({
       setBuffering(true)
       setPlaying(false)
       autoRetryRef.current = 0
+      forceProxyRef.current = false
+      setForceProxy(false)
       setEpisode(next)
       episodeRef.current = next
       setToken((value) => value + 1)
@@ -365,14 +300,9 @@ export function PlayerView({
   const finishAd = useCallback(
     (_reason: AdCloseReason) => {
       setAd(null)
-      adGateRef.current = false
-      if (preRollRef.current) {
-        preRollRef.current = false
-        setPreRollDone(true)
-        return
-      }
       const target = pendingNextRef.current
       pendingNextRef.current = null
+      adGateRef.current = false
       completeSwitch(target)
     },
     [completeSwitch],
@@ -413,27 +343,6 @@ export function PlayerView({
     }
   }, [reportProgress])
 
-  // Mobile browsers can freeze or discard a backgrounded tab without ever
-  // unmounting the player, so the latest position is flushed when the page is
-  // hidden instead of relying on the periodic save alone.
-  useEffect(() => {
-    const flush = () => {
-      if (!hasPlayedRef.current || endedRef.current || timeRef.current <= 0.5) return
-      if (Math.abs(timeRef.current - lastSavedAtRef.current) < 1) return
-      lastSavedAtRef.current = timeRef.current
-      reportProgress(episodeRef.current, timeRef.current)
-    }
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') flush()
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    window.addEventListener('pagehide', flush)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      window.removeEventListener('pagehide', flush)
-    }
-  }, [reportProgress])
-
   useEffect(() => {
     if (!ended) return
     if (episode >= total) {
@@ -464,7 +373,6 @@ export function PlayerView({
     setCurrentTime(start)
     lastSavedAtRef.current = start
     video.playbackRate = speedRef.current
-    if (!playAllowedRef.current) return
     void attemptPlayback(video, !mutedRef.current)
   }
 
@@ -475,11 +383,7 @@ export function PlayerView({
     hasPlayedRef.current = true
     timeRef.current = time
     setCurrentTime(time)
-    if (
-      !endedRef.current &&
-      time > 0.4 &&
-      Math.abs(time - lastSavedAtRef.current) >= PROGRESS_SAVE_INTERVAL_SECONDS
-    ) {
+    if (!endedRef.current && time > 0.4 && Math.abs(time - lastSavedAtRef.current) >= 2.5) {
       lastSavedAtRef.current = time
       reportProgress(episodeRef.current, time)
     }
@@ -511,7 +415,7 @@ export function PlayerView({
 
   function togglePlay() {
     const video = videoRef.current
-    if (!video || ended || videoError || !playAllowedRef.current) return
+    if (!video || ended || videoError) return
     if (video.paused) {
       void attemptPlayback(video, !mutedRef.current)
     } else {
@@ -572,6 +476,8 @@ export function PlayerView({
   function retryVideo() {
     pendingStartRef.current = timeRef.current
     autoRetryRef.current = 0
+    forceProxyRef.current = true
+    setForceProxy(true)
     setVideoError(false)
     setBuffering(true)
     setPlaying(false)
@@ -683,18 +589,14 @@ export function PlayerView({
         className="absolute inset-0 size-full object-cover"
       />
 
-      {(
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-[3] h-36 bg-gradient-to-b from-black/85 via-black/35 to-transparent"
-        />
-      )}
-      {(
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-[3] h-64 bg-gradient-to-t from-black via-black/70 to-transparent"
-        />
-      )}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[3] h-36 bg-gradient-to-b from-black/85 via-black/35 to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[3] h-64 bg-gradient-to-t from-black via-black/70 to-transparent"
+      />
 
       {!ended && !videoError && (
         <button
@@ -728,12 +630,7 @@ export function PlayerView({
         </button>
       )}
 
-      <div
-        className={cn(
-          'absolute inset-x-0 top-0 z-20 flex items-center gap-3 px-4 pt-4',
-          'bg-gradient-to-b from-black/75 to-transparent pb-10',
-        )}
-      >
+      <div className="absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/75 to-transparent px-4 pb-10 pt-4">
         <button
           type="button"
           onClick={handleExit}
@@ -772,7 +669,6 @@ export function PlayerView({
         </RailButton>
       </div>
 
-      {(
       <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-6">
         <input
           type="range"
@@ -811,7 +707,6 @@ export function PlayerView({
           </ControlPill>
         </div>
       </div>
-      )}
 
       {videoError && (
         <div className="absolute inset-0 z-30 flex flex-col bg-black/85 px-6 pb-8 pt-4 backdrop-blur-md">
