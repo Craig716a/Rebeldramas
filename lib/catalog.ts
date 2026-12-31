@@ -488,13 +488,25 @@ export async function ensureEpisodes(
     .where(eq(dramaEpisodes.dramaId, dramaId))
     .orderBy(asc(dramaEpisodes.number))
 
-  if (!refresh && cached.length >= row.episodeCount && cached.length > 0) {
+  if (cached.length > 0) {
     const [stamp] = await getDb()
       .select({ fetchedAt: sql<string | Date | null>`max(${dramaEpisodes.fetchedAt})` })
       .from(dramaEpisodes)
       .where(eq(dramaEpisodes.dramaId, dramaId))
     const latest = stamp?.fetchedAt ? new Date(stamp.fetchedAt).getTime() : 0
-    if (Date.now() - latest < EPISODE_REFRESH_MS) return cached
+    const isFresh = cached.length >= row.episodeCount && Date.now() - latest < EPISODE_REFRESH_MS
+
+    // Serve stored episodes immediately. Refresh stale or incomplete lists in
+    // the background so the first video request never waits for DramaBee's API.
+    if (!refresh && isFresh) return cached
+    if (!refresh) {
+      void loadUpstreamEpisodes(row.sourceId)
+        .then(async (fresh) => {
+          if (fresh.length > 0) await storeEpisodes(dramaId, fresh)
+        })
+        .catch((error) => console.error('[v0] Background episode refresh failed:', dramaId, error))
+      return cached
+    }
   }
 
   const fresh = await loadUpstreamEpisodes(row.sourceId)
