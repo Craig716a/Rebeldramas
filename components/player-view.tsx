@@ -692,9 +692,15 @@ export function PlayerView({
       onTouchEnd={handleTouchEnd}
     >
       {embedUrl ? (
-        <div className="absolute inset-0 grid place-items-center px-8 text-center text-sm text-white/70">
-          This episode is not available right now.
-        </div>
+        <iframe
+          key={embedUrl}
+          src={embedUrl}
+          title={`${drama.title} — Episode ${episode}`}
+          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="origin"
+          className="absolute inset-0 size-full border-0 bg-black"
+        />
       ) : (
         <video
           key={token}
