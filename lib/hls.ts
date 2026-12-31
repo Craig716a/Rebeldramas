@@ -188,7 +188,7 @@ export function rewritePlaylist(text: string, baseUrl: string, { direct = false 
 // whose requests run from the source origin and need no relay at all.
 // ---------------------------------------------------------------------------
 
-const PROBE_TIMEOUT_MS = 6000
+const PROBE_TIMEOUT_MS = 2500
 const DIRECT_TTL_MS = 15 * 60 * 1000
 const DENIED_TTL_MS = 5 * 60 * 1000
 const MAX_PROBES_PER_PLAYLIST = 12
