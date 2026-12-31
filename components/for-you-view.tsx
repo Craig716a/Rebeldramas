@@ -24,6 +24,11 @@ type PlayerSession = { key: number; episode: number; seconds: number }
 
 const FEED_PAGE_SIZE = 12
 
+// The immersive feed is rebuilt every time the For You tab mounts; keeping the
+// pages already fetched for the session avoids re-requesting them from the
+// Worker each time the tab is opened again.
+let cachedFeed: { dramas: Drama[]; nextPage: number; hasMore: boolean } | null = null
+
 function CoverAction({
   label,
   onClick,
@@ -64,8 +69,8 @@ function CoverAction({
 
 export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }: ForYouViewProps) {
   const { state, runAction, notify, navigate } = useViewer()
-  const [dramas, setDramas] = useState<Drama[]>([])
-  const [feedLoading, setFeedLoading] = useState(true)
+  const [dramas, setDramas] = useState<Drama[]>(() => cachedFeed?.dramas ?? [])
+  const [feedLoading, setFeedLoading] = useState(() => !cachedFeed)
   const [feedError, setFeedError] = useState(false)
   const [index, setIndex] = useState(0)
   const [player, setPlayer] = useState<PlayerSession | null>(null)
@@ -78,8 +83,8 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
   const wheelLockRef = useRef(0)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
   const dramasRef = useRef<Drama[]>([])
-  const pageRef = useRef(0)
-  const hasMoreRef = useRef(true)
+  const pageRef = useRef(cachedFeed?.nextPage ?? 0)
+  const hasMoreRef = useRef(cachedFeed ? cachedFeed.hasMore : true)
   const loadingRef = useRef(false)
 
   dramasRef.current = dramas
@@ -97,6 +102,7 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
         const seen = new Set(current.map((item) => item.id))
         const next = [...current, ...data.dramas.filter((item) => !seen.has(item.id))]
         dramasRef.current = next
+        cachedFeed = { dramas: next, nextPage: pageRef.current, hasMore: hasMoreRef.current }
         return next
       })
       setFeedError(false)
@@ -109,6 +115,7 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
   }, [])
 
   useEffect(() => {
+    if (cachedFeed) return
     void loadFeedPage()
   }, [loadFeedPage])
 
@@ -149,6 +156,7 @@ export function ForYouView({ onImmersiveChange, launchRequest, onLaunchHandled }
       const data = await jsonFetcher<{ drama: Drama }>(`/api/dramas/${dramaId}`)
       const next = [...dramasRef.current, data.drama]
       dramasRef.current = next
+      cachedFeed = { dramas: next, nextPage: pageRef.current, hasMore: hasMoreRef.current }
       setDramas(next)
       return next.length - 1
     } catch {

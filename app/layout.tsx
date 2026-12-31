@@ -73,7 +73,9 @@ export default function RootLayout({
         className={`${inter.variable} ${anton.variable} bg-background font-sans text-foreground antialiased`}
       >
         {children}
-        <Analytics />
+        {/* Vercel Analytics only resolves on Vercel. On Cloudflare its script
+            and beacon hit the Worker and 404, spending a request per page view. */}
+        {process.env.VERCEL ? <Analytics /> : null}
       </body>
     </html>
   )

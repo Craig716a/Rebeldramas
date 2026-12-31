@@ -59,7 +59,7 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'Stream unavailable.' }, { status: 502 })
       }
       const url = new URL(request.url)
-      const body = await rewritePlaylistForPlayback(text, target, url.origin, {
+      const { body } = await rewritePlaylistForPlayback(text, target, url.origin, {
         native: url.searchParams.get('native') === '1',
       })
       return new NextResponse(body, {

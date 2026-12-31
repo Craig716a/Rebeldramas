@@ -31,9 +31,13 @@ export function useHls(
     const video = videoRef.current
     if (!video || !src || !enabled) return
 
-    // Native HLS is only for players without MSE (iOS Safari). It fetches media
-    // outside CORS, so tell the playlist route not to require a CORS grant.
-    if (!Hls.isSupported()) {
+    // Safari's native HLS player (iOS and macOS) fetches media outside CORS and
+    // without MSE, so segments go straight from the mirror to the viewer even
+    // when the mirror refuses cross-origin XHR. `native=1` tells the playlist
+    // route not to demand a CORS grant. Other browsers keep hls.js.
+    const canPlayHlsNatively = video.canPlayType('application/vnd.apple.mpegurl') !== ''
+    const isSafari = /^((?!chrome|chromium|android|firefox|edg).)*safari/i.test(navigator.userAgent)
+    if (!Hls.isSupported() || (canPlayHlsNatively && isSafari)) {
       video.src = `${src}${src.includes('?') ? '&' : '?'}native=1`
       return () => {
         video.removeAttribute('src')
@@ -161,6 +165,13 @@ export function useHls(
       }
 
       const status = Number(data.response?.code ?? 0)
+
+      // 204 means the playlist route declined to hand out Worker-proxied URLs
+      // (cover previews). Retrying would only spend more Worker requests.
+      if (status === 204) {
+        fail()
+        return
+      }
 
       // Hotlink/CORS denial: retrying the mirror will not help this browser, so
       // move straight to the Worker proxy (which sends DramaBee's referrer).

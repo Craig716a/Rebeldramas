@@ -72,7 +72,7 @@ export function MyListView() {
   const { data, isLoading } = useSWR<CatalogResponse>(
     ids.length > 0 ? `/api/catalog?ids=${ids.join(',')}` : null,
     jsonFetcher,
-    { revalidateOnFocus: false },
+    { revalidateOnFocus: false, revalidateOnReconnect: false, revalidateIfStale: false },
   )
   const dramas = data?.dramas ?? []
   const loadingList = ids.length > 0 && isLoading && dramas.length === 0

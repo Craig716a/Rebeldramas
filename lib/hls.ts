@@ -418,6 +418,12 @@ function applyDecisions(
   return output.join('\n')
 }
 
+export type RewrittenPlaylist = {
+  body: string
+  /** True when at least one playlist entry points at the Worker proxy route. */
+  proxied: boolean
+}
+
 /**
  * Rewrites a playlist so the viewer's browser fetches everything it is allowed
  * to fetch directly from the mirror. Only resources the mirror definitively
@@ -428,11 +434,11 @@ export async function rewritePlaylistForPlayback(
   baseUrl: string,
   appOrigin: string,
   { forceProxy = false, native = false } = {},
-): Promise<string> {
-  if (forceProxy) return rewritePlaylist(text, baseUrl)
+): Promise<RewrittenPlaylist> {
+  if (forceProxy) return { body: rewritePlaylist(text, baseUrl), proxied: true }
 
   const urls = collectPlaylistUrls(text, baseUrl)
-  if (urls.length === 0) return text
+  if (urls.length === 0) return { body: text, proxied: false }
 
   const ctx: ProbeContext = {
     appOrigin,
@@ -461,5 +467,6 @@ export async function rewritePlaylistForPlayback(
     }
   }
 
-  return applyDecisions(text, baseUrl, decisions, { native })
+  const proxied = [...decisions.values()].some((verdict) => verdict === 'proxy')
+  return { body: applyDecisions(text, baseUrl, decisions, { native }), proxied }
 }

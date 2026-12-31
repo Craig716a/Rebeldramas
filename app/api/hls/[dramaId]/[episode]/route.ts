@@ -62,14 +62,20 @@ export async function GET(
     }
 
     const url = new URL(request.url)
-    const body = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
+    const rewritten = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
       forceProxy: url.searchParams.get('proxy') === '1',
       // Players without MSE (iOS Safari) fetch segments outside CORS, so they
       // can load mirrors whose only issue is a missing CORS header.
       native: url.searchParams.get('native') === '1',
     })
 
-    return new NextResponse(body, {
+    // Cover previews are decorative: when the mirror refuses browsers and every
+    // segment would be a Worker request, skip the preview and keep the poster.
+    if (url.searchParams.get('preview') === '1' && rewritten.proxied) {
+      return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+    }
+
+    return new NextResponse(rewritten.body, {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',

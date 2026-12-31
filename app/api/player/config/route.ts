@@ -10,6 +10,6 @@ const DEFAULT_TAG_URL =
 export async function GET() {
   return NextResponse.json(
     { tagUrl: process.env.HILLTOP_ADS_VAST_URL || DEFAULT_TAG_URL },
-    { headers: { 'Cache-Control': 'no-store' } },
+    { headers: { 'Cache-Control': 'public, max-age=3600' } },
   )
 }

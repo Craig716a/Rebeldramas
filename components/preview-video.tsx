@@ -37,7 +37,10 @@ export function PreviewVideo({
     setFailed(false)
   }, [dramaId])
 
-  useHls(videoRef, failed ? null : `/api/hls/${dramaId}/1`, {
+  // `preview=1` tells the playlist route to answer 204 instead of handing out
+  // Worker-proxied segment URLs, so a decorative cover teaser can never stream
+  // video through the Worker. The poster stays when that happens.
+  useHls(videoRef, failed ? null : `/api/hls/${dramaId}/1?preview=1`, {
     onError: () => setFailed(true),
   })
 
@@ -61,9 +64,11 @@ export function PreviewVideo({
       }
 
       video.muted = true
-      if (soundRef.current && !cancelled) onAudioBlockedRef.current?.(true)
       try {
         await video.play()
+        // Only offer the sound prompt when muted playback actually started;
+        // a skipped preview (no stream) must keep showing just the poster.
+        if (soundRef.current && !cancelled) onAudioBlockedRef.current?.(true)
       } catch {
         // The stream may not be buffered yet; loadeddata/canplay will try again.
       }

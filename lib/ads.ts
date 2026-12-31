@@ -116,7 +116,7 @@ let configPromise: Promise<string | null> | null = null
 
 function loadVastTagUrl(): Promise<string | null> {
   if (!configPromise) {
-    configPromise = fetch(CONFIG_ENDPOINT, { cache: 'no-store' })
+    configPromise = fetch(CONFIG_ENDPOINT)
       .then((response) => (response.ok ? response.json() : null))
       .then((payload: { tagUrl?: unknown } | null) =>
         typeof payload?.tagUrl === 'string' && payload.tagUrl ? payload.tagUrl : null,

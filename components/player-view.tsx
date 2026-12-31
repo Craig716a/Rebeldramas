@@ -28,6 +28,12 @@ const SPEEDS = [1, 1.25, 1.5, 2]
 // network only costs this budget instead of stalling playback.
 const PRE_ROLL_WAIT_MS = 3_000
 
+// Each progress save is a POST /api/state that runs as a Worker request, so the
+// periodic checkpoint is kept coarse. Pause, seek, episode switches, exit and
+// tab-hide still flush immediately, so at most this many seconds of position is
+// ever at risk.
+const PROGRESS_SAVE_INTERVAL_SECONDS = 20
+
 type PendingSwitch = { kind: 'episode'; episode: number } | { kind: 'next-drama' } | null
 
 type PlayerViewProps = {
@@ -409,6 +415,27 @@ export function PlayerView({
     }
   }, [reportProgress])
 
+  // Mobile browsers can freeze or discard a backgrounded tab without ever
+  // unmounting the player, so the latest position is flushed when the page is
+  // hidden instead of relying on the periodic save alone.
+  useEffect(() => {
+    const flush = () => {
+      if (!hasPlayedRef.current || endedRef.current || timeRef.current <= 0.5) return
+      if (Math.abs(timeRef.current - lastSavedAtRef.current) < 1) return
+      lastSavedAtRef.current = timeRef.current
+      reportProgress(episodeRef.current, timeRef.current)
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', flush)
+    }
+  }, [reportProgress])
+
   useEffect(() => {
     if (!ended) return
     if (episode >= total) {
@@ -450,7 +477,11 @@ export function PlayerView({
     hasPlayedRef.current = true
     timeRef.current = time
     setCurrentTime(time)
-    if (!endedRef.current && time > 0.4 && Math.abs(time - lastSavedAtRef.current) >= 2.5) {
+    if (
+      !endedRef.current &&
+      time > 0.4 &&
+      Math.abs(time - lastSavedAtRef.current) >= PROGRESS_SAVE_INTERVAL_SECONDS
+    ) {
       lastSavedAtRef.current = time
       reportProgress(episodeRef.current, time)
     }

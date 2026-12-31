@@ -44,6 +44,7 @@ export function AppShell({ initialState, initialPlay, initialFeed, homeSeo }: Ap
     fallbackData: initialState ? { state: initialState } : undefined,
     revalidateIfStale: false,
     revalidateOnFocus: false,
+    revalidateOnReconnect: false,
     shouldRetryOnError: false,
   })
 

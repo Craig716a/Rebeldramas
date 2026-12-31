@@ -20,7 +20,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react'
-import Link from 'next/link'
+import { SiteLink as Link } from '@/components/site-link'
 import { useState } from 'react'
 import { HelpSheet, LanguageSheet, SettingsSheet } from '@/components/profile-sheets'
 import { useViewer } from '@/components/viewer-context'

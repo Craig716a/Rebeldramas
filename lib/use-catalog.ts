@@ -24,6 +24,16 @@ export async function jsonFetcher<T>(url: string): Promise<T> {
 
 type InitialFeed = { key: string; data: CatalogResponse }
 
+// Public listings change slowly, so the first page of each listing is kept for
+// the session. Switching tabs or shelves back and forth then reuses the data
+// instead of asking the Worker for the same page again.
+const feedCache = new Map<string, CatalogResponse>()
+
+function rememberFeed(key: string, data: CatalogResponse) {
+  if (feedCache.size > 40) feedCache.clear()
+  feedCache.set(key, data)
+}
+
 type CatalogFeedParams = {
   section?: 'new' | 'short'
   trope?: string | null
@@ -46,7 +56,9 @@ export function useCatalogFeed({
   const requestKey = `${section}|${trope ?? ''}|${trimmedQuery}|${limit}`
   const keyRef = useRef(requestKey)
   const bootRef = useRef<CatalogResponse | null>(
-    initial && initial.key === requestKey ? initial.data : null,
+    (initial && initial.key === requestKey ? initial.data : null) ??
+      feedCache.get(requestKey) ??
+      null,
   )
 
   const [dramas, setDramas] = useState<Drama[]>(() => bootRef.current?.dramas ?? [])
@@ -74,6 +86,7 @@ export function useCatalogFeed({
       if (!response.ok) throw new Error((json as { error?: string }).error ?? 'Could not load dramas.')
       if (requestId !== keyRef.current) return
       const data = json as CatalogResponse
+      if (replace && data.page === 0) rememberFeed(requestId, data)
       setDramas((current) => (replace ? data.dramas : [...current, ...data.dramas]))
       setTotal(data.total)
       setHasMore(data.hasMore)
@@ -88,6 +101,7 @@ export function useCatalogFeed({
     if (bootRef.current) {
       const first = bootRef.current
       bootRef.current = null
+      rememberFeed(requestKey, first)
       setDramas(first.dramas)
       setTropes(first.tropes ?? [])
       setTotal(first.total)
@@ -138,6 +152,8 @@ export function useCatalogFeed({
 export function useTropes() {
   const { data } = useSWR<CatalogResponse>('/api/catalog?limit=1&includeTropes=1', jsonFetcher, {
     revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
   })
   return data?.tropes ?? []
 }
