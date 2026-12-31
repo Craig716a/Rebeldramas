@@ -9,10 +9,15 @@ type UseHlsOptions = {
   onError?: () => void
 }
 
-// Backoff between retries so a brief mobile network stall does not turn into
-// the fatal "Scene interrupted" screen.
-const RECOVERY_DELAYS_MS = [400, 1_000, 2_000, 3_500, 5_000]
+// Backoff before retrying the stream the server picked (direct by default) so a
+// brief network stall does not turn into the fatal "Scene interrupted" screen.
+const DIRECT_RETRY_DELAYS_MS = [400, 1_000, 2_000, 3_500]
+// Backoff once playback has been moved onto the server proxy.
+const PROXY_RETRY_DELAYS_MS = [800, 2_000, 4_000]
 const MAX_MEDIA_RECOVERIES = 3
+// A mirror that answers 401/403/451 is refusing this browser outright, so the
+// server proxy is the only way left to load the episode.
+const REFUSED_STATUSES = new Set([401, 403, 451])
 
 export function useHls(
   videoRef: RefObject<HTMLVideoElement | null>,
@@ -26,11 +31,10 @@ export function useHls(
     const video = videoRef.current
     if (!video || !src || !enabled) return
 
-    // Native HLS is only the fallback (iOS Safari). Android browsers and some
-    // Chromium builds claim "maybe" for HLS but fail to decode our fMP4
-    // streams, so hls.js handles every browser that supports MSE.
+    // Native HLS is only for players without MSE (iOS Safari). It fetches media
+    // outside CORS, so tell the playlist route not to require a CORS grant.
     if (!Hls.isSupported()) {
-      video.src = src
+      video.src = `${src}${src.includes('?') ? '&' : '?'}native=1`
       return () => {
         video.removeAttribute('src')
         video.load()
@@ -42,28 +46,44 @@ export function useHls(
       maxBufferLength: 24,
       backBufferLength: 10,
       startFragPrefetch: true,
-      manifestLoadingTimeOut: 20_000,
-      manifestLoadingMaxRetry: 3,
-      manifestLoadingRetryDelay: 500,
-      levelLoadingTimeOut: 20_000,
-      levelLoadingMaxRetry: 4,
-      levelLoadingRetryDelay: 500,
-      fragLoadingTimeOut: 30_000,
-      fragLoadingMaxRetry: 4,
-      fragLoadingRetryDelay: 800,
+      manifestLoadPolicy: {
+        default: {
+          maxTimeToFirstByteMs: 15_000,
+          maxLoadTimeMs: 20_000,
+          timeoutRetry: { maxNumRetry: 2, retryDelayMs: 500, maxRetryDelayMs: 2_000 },
+          errorRetry: { maxNumRetry: 2, retryDelayMs: 500, maxRetryDelayMs: 4_000 },
+        },
+      },
+      playlistLoadPolicy: {
+        default: {
+          maxTimeToFirstByteMs: 15_000,
+          maxLoadTimeMs: 20_000,
+          timeoutRetry: { maxNumRetry: 2, retryDelayMs: 500, maxRetryDelayMs: 2_000 },
+          errorRetry: { maxNumRetry: 3, retryDelayMs: 500, maxRetryDelayMs: 4_000 },
+        },
+      },
+      fragLoadPolicy: {
+        default: {
+          maxTimeToFirstByteMs: 15_000,
+          maxLoadTimeMs: 45_000,
+          timeoutRetry: { maxNumRetry: 3, retryDelayMs: 500, maxRetryDelayMs: 2_000 },
+          errorRetry: { maxNumRetry: 4, retryDelayMs: 800, maxRetryDelayMs: 4_000 },
+        },
+      },
     })
 
-    let networkRecoveries = 0
+    let networkRetries = 0
     let mediaRecoveries = 0
-    let proxyReloaded = false
-    let resumeAt = 0
+    let usingProxy = false
+    let resumeAt = video.currentTime || 0
+    let resumePlayback = false
     let destroyed = false
     let retryTimer: number | null = null
 
-    // Episode playlists normally point at mirror URLs the browser fetches itself.
-    // If that path fails, reload the playlist asking the server to proxy segments.
-    const proxiedSrc =
-      src.startsWith('/api/hls/') && !src.startsWith('/api/hls/stream') && !src.includes('proxy=1')
+    // Only the episode playlist route accepts `proxy=1`, which forces every
+    // segment through our Worker. Kept as a last resort, never the default.
+    const proxySrc =
+      src.startsWith('/api/hls/') && !src.startsWith('/api/hls/stream') && !/[?&]proxy=1(&|$)/.test(src)
         ? `${src}${src.includes('?') ? '&' : '?'}proxy=1`
         : null
 
@@ -74,16 +94,30 @@ export function useHls(
       onErrorRef.current?.()
     }
 
-    const scheduleReload = (proxied: boolean) => {
+    const reload = (proxy: boolean): boolean => {
+      if (proxy && !proxySrc) return false
       resumeAt = video.currentTime || resumeAt
-      const target = proxied ? proxiedSrc : src
-      if (!target) return false
+      resumePlayback = !video.paused
+      // Switching to the proxy starts with a fresh budget; retrying the same
+      // source keeps counting so a persistent failure can still run out.
+      if (proxy !== usingProxy) networkRetries = 0
+      usingProxy = proxy
       try {
-        hls.loadSource(target)
+        hls.loadSource(proxy && proxySrc ? proxySrc : src)
         return true
       } catch {
         return false
       }
+    }
+
+    const scheduleRetry = (delay: number, proxy: boolean) => {
+      if (retryTimer !== null) window.clearTimeout(retryTimer)
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null
+        if (destroyed) return
+        // A fresh manifest reload clears hls.js's penalty box for a failed level.
+        if (!reload(proxy)) fail()
+      }, delay)
     }
 
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -94,12 +128,16 @@ export function useHls(
           // Seeking before the buffer exists is non-fatal; playback starts at 0.
         }
       }
+      if (resumePlayback) {
+        resumePlayback = false
+        void video.play().catch(() => {})
+      }
     })
 
     // Buffered progress means the last recovery worked, so later stalls get a
     // fresh retry budget instead of inheriting an old one.
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
-      networkRecoveries = 0
+      networkRetries = 0
       mediaRecoveries = 0
     })
 
@@ -117,35 +155,31 @@ export function useHls(
         return
       }
 
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-        const detail = String(data.details)
-        const manifestFailure =
-          detail.startsWith('manifest') || detail.startsWith('level') || detail.startsWith('audioTrack')
-
-        // The mirror refused the browser directly (CORS / hotlink rules), so
-        // route the whole episode through our server proxy from the same spot.
-        if (manifestFailure && proxiedSrc && !proxyReloaded) {
-          proxyReloaded = true
-          if (scheduleReload(true)) return
-        }
-
-        if (networkRecoveries < RECOVERY_DELAYS_MS.length) {
-          const delay = RECOVERY_DELAYS_MS[networkRecoveries]
-          networkRecoveries += 1
-          if (retryTimer !== null) window.clearTimeout(retryTimer)
-          retryTimer = window.setTimeout(() => {
-            retryTimer = null
-            if (destroyed) return
-            if (manifestFailure) {
-              // A manifest/level request failed, startLoad cannot re-fetch it.
-              if (scheduleReload(proxyReloaded)) return
-            }
-            hls.startLoad()
-          }, delay)
-          return
-        }
+      if (data.type !== Hls.ErrorTypes.NETWORK_ERROR) {
         fail()
         return
+      }
+
+      const status = Number(data.response?.code ?? 0)
+
+      // Hotlink/CORS denial: retrying the mirror will not help this browser, so
+      // move straight to the Worker proxy (which sends DramaBee's referrer).
+      if (REFUSED_STATUSES.has(status) && !usingProxy && proxySrc) {
+        if (reload(true)) return
+      }
+
+      const delays = usingProxy ? PROXY_RETRY_DELAYS_MS : DIRECT_RETRY_DELAYS_MS
+      if (networkRetries < delays.length) {
+        const delay = delays[networkRetries]
+        networkRetries += 1
+        scheduleRetry(delay, usingProxy)
+        return
+      }
+
+      // Direct playback kept failing after its own retries, so the proxy is
+      // genuinely the last option before showing the error screen.
+      if (!usingProxy && proxySrc) {
+        if (reload(true)) return
       }
 
       fail()

@@ -58,7 +58,10 @@ export async function GET(request: Request) {
       if (!text.trimStart().startsWith('#EXTM3U')) {
         return NextResponse.json({ error: 'Stream unavailable.' }, { status: 502 })
       }
-      const body = await rewritePlaylistForPlayback(text, target, new URL(request.url).origin)
+      const url = new URL(request.url)
+      const body = await rewritePlaylistForPlayback(text, target, url.origin, {
+        native: url.searchParams.get('native') === '1',
+      })
       return new NextResponse(body, {
         status: 200,
         headers: {

@@ -64,6 +64,9 @@ export async function GET(
     const url = new URL(request.url)
     const body = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
       forceProxy: url.searchParams.get('proxy') === '1',
+      // Players without MSE (iOS Safari) fetch segments outside CORS, so they
+      // can load mirrors whose only issue is a missing CORS header.
+      native: url.searchParams.get('native') === '1',
     })
 
     return new NextResponse(body, {
