@@ -10,7 +10,7 @@ export type VastAd = {
   tracking: Record<string, string[]>
 }
 
-const AD_TAG_URL = 'https://nautical-hand.com/dBm.FMzDddGyN/vEZ/GdUx/pe/mX9quyZsU/lrk/PgT/cU4/MND/UH0ENGj-UPtONFzagkwZNeT/Q/2fObQi'
+const AD_TAG_URL = 'https://hdacode.com/get_data?blockID=458867&format=vast&page=https%3A%2F%2Frebeldramas.com&keywords=Mainstream%2C%20lifestyle'
 const MAX_WRAPPERS = 6
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
