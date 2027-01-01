@@ -79,9 +79,11 @@ export async function GET(
 
     const url = new URL(request.url)
     const rewritten = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
-      forceProxy: true,
-      // Players without MSE (iOS Safari) fetch segments outside CORS, so they
-      // can load mirrors whose only issue is a missing CORS header.
+      // Default to direct browser delivery for every playlist resource that the
+      // mirror permits. The player's explicit ?proxy=1 retry keeps the server
+      // relay available as a fallback when direct playback fails.
+      forceProxy: url.searchParams.get('proxy') === '1',
+      // Native HLS fetches media outside CORS and can use mirrors without a CORS grant.
       native: url.searchParams.get('native') === '1',
     })
 
