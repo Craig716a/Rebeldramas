@@ -26,7 +26,7 @@ type Payload = { state: ViewerState }
 type Toast = { id: number; message: string; tone: 'info' | 'success' | 'error' }
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/@rebeldramas'
-const YOUTUBE_WELCOME_KEY = 'rebel-dramas-youtube-welcome-seen'
+const YOUTUBE_WELCOME_KEY = 'rebel-dramas-youtube-welcome-seen-v2'
 
 async function fetcher(url: string): Promise<Payload> {
   const response = await fetch(url, { cache: 'no-store' })
