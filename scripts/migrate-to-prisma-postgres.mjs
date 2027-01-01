@@ -298,11 +298,10 @@ async function main() {
       )
     }
 
-    console.log('→ Creating schema on the target database')
+    console.log('→ Creating schema and copying rows in a single transaction')
+    await target.query('BEGIN')
     await target.query(SCHEMA_SQL)
 
-    console.log('→ Copying rows in a single transaction')
-    await target.query('BEGIN')
     const truncateList = TABLES.map((table) => `"${table.name}"`).join(', ')
     await target.query(`TRUNCATE ${truncateList} RESTART IDENTITY`)
 
