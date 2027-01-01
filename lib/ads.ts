@@ -10,7 +10,7 @@ export type VastAd = {
   tracking: Record<string, string[]>
 }
 
-const AD_TAG_URL = 'https://s.magsrv.com/v1/vast.php?idzone=6157968'
+const AD_TAG_URL = ''
 const MAX_WRAPPERS = 6
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
@@ -163,6 +163,7 @@ async function fetchText(url: string): Promise<string> {
  * (ad blocker, CORS, timeout), so the caller can use the server backup.
  */
 async function fetchBrowserVast(): Promise<TagOutcome | null> {
+  if (!AD_TAG_URL) return { kind: 'empty' }
   const inherited = emptyInherited()
   let url = AD_TAG_URL
 
@@ -195,6 +196,7 @@ export type InterstitialAdResult =
   | { status: 'blocked' }
 
 async function fetchServerVast(): Promise<VastAd | null> {
+  if (!AD_TAG_URL) return null
   try {
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
