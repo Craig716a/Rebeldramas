@@ -6,7 +6,7 @@ import {
   corsPreferredMediaUrls,
   fetchUpstreamMedia,
   isBlockedFromServer,
-  rewritePlaylist,
+  rewritePlaylistForPlayback,
 } from '@/lib/hls'
 import { embedPlayerUrl } from '@/lib/site'
 
@@ -77,10 +77,23 @@ export async function GET(
       return NextResponse.json({ error: 'Episode unavailable.' }, { status: result.status })
     }
 
-    // Direct-only mode: all HLS resources remain on the upstream provider.
-    const rewritten = rewritePlaylist(result.body, result.playlistUrl, { direct: true })
+    const url = new URL(request.url)
+    const rewritten = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
+      forceProxy: true,
+      // Players without MSE (iOS Safari) fetch segments outside CORS, so they
+      // can load mirrors whose only issue is a missing CORS header.
+      native: url.searchParams.get('native') === '1',
+    })
 
-    return new NextResponse(rewritten, {
+    // Cover previews are decorative: when the mirror refuses browsers and every
+    // segment would need the Worker relay, skip the preview and keep the poster.
+    if (url.searchParams.get('preview') === '1' && rewritten.proxied) {
+      return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+    }
+
+    // Always relay HLS media through our stream route. This avoids slow CORS
+    // probing and keeps playlist and segment loading on one consistent path.
+    return new NextResponse(rewritten.body, {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',
