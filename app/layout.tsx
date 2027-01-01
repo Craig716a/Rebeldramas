@@ -48,10 +48,10 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
     title: 'Rebel Dramas',
   },
-  // HilltopAds and Kadam website ownership verification.
+  // HilltopAds, Kadam, and ExoClick website ownership verification.
   other: {
     e1af3c3baa194114a5997fb18d78d1b1f7089be1: 'e1af3c3baa194114a5997fb18d78d1b1f7089be1',
-    '6a97888e-site-verification': 'fbcd657ddddf16692e667ddb481225f0',
+    '6a97888e-site-verification': '476850d1ccda947e2463a5a4a6da9269',
     '639235aaa7acc8accc672a924f917ff88e60cbe4': '639235aaa7acc8accc672a924f917ff88e60cbe4',
     'kadam-verification': 'kadamc1243d2fc5b7697f05d1ef7bfdaed9bb',
   },
