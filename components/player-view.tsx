@@ -17,7 +17,7 @@ import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
 import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
-import { useHls } from '@/lib/use-hls'
+import { prefersNativeHls, useHls } from '@/lib/use-hls'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
 import { cn } from '@/lib/utils'
 
@@ -183,10 +183,21 @@ export function PlayerView({
     setPlaying(false)
   }, [])
 
-  useHls(videoRef, `/api/hls/${drama.id}/${episode}${forceProxy ? '?proxy=1' : ''}`, {
-    version: token,
-    onError: failVideo,
-  })
+  // Safari's native player fetches media outside CORS, so it can take the
+  // mirror's direct segment URLs even when the mirror sends no CORS grant.
+  const playbackQuery = new URLSearchParams()
+  if (forceProxy) playbackQuery.set('proxy', '1')
+  if (prefersNativeHls()) playbackQuery.set('native', '1')
+  const playbackQueryString = playbackQuery.toString()
+
+  useHls(
+    videoRef,
+    `/api/hls/${drama.id}/${episode}${playbackQueryString ? `?${playbackQueryString}` : ''}`,
+    {
+      version: token,
+      onError: failVideo,
+    },
+  )
 
   const reportProgress = useCallback(
     (ep: number, seconds: number) => {
