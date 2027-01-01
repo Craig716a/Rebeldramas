@@ -419,6 +419,8 @@ export function PlayerView({
           patchPreference(current, drama.id, { progressEpisode: nextEpisode, progressSeconds: 0 }),
         { silent: true },
       )
+      // Automatically request an interstitial before advancing to the next episode.
+      switchWithAd({ kind: 'episode', episode: nextEpisode })
       return
     }
     reportProgress(finishedEpisode, finalTime)
