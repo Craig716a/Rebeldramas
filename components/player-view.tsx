@@ -12,10 +12,8 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AdInterstitial, type AdCloseReason } from '@/components/ad-interstitial'
 import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
-import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
 import { prefersNativeHls, useHls } from '@/lib/use-hls'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
@@ -130,7 +128,6 @@ export function PlayerView({
   const [episodesOpen, setEpisodesOpen] = useState(false)
   const [videoError, setVideoError] = useState(false)
   const [forceProxy, setForceProxy] = useState(false)
-  const [ad, setAd] = useState<VastAd | null>(null)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const pendingStartRef = useRef(Math.max(0, initialSeconds))
@@ -148,7 +145,6 @@ export function PlayerView({
   const onNextDramaRef = useRef(onNextDrama)
   const episodesOpenRef = useRef(false)
   const mountedRef = useRef(true)
-  const adGateRef = useRef(false)
   const pendingNextRef = useRef<PendingSwitch>(null)
   const forceProxyRef = useRef(false)
   const autoRetryRef = useRef(0)
@@ -283,38 +279,12 @@ export function PlayerView({
     [goToEpisode],
   )
 
-  const loadInterstitialForPending = useCallback(() => {
-    void loadInterstitialAd().then((result) => {
-      if (!mountedRef.current) return
-      if (result.status === 'ad') {
-        setAd(result.ad)
-        return
-      }
-      adGateRef.current = false
-      const target = pendingNextRef.current
-      pendingNextRef.current = null
-      completeSwitch(target)
-    })
-  }, [completeSwitch])
-
+  // Ads are temporarily disabled. Keep the VAST integration files and tag
+  // configuration intact so another provider can be connected later.
   const switchWithAd = useCallback(
     (pending: PendingSwitch) => {
-      if (!pending || adGateRef.current) return
-      adGateRef.current = true
-      pendingNextRef.current = pending
-      videoRef.current?.pause()
-      loadInterstitialForPending()
-    },
-    [completeSwitch, loadInterstitialForPending],
-  )
-
-  const finishAd = useCallback(
-    (_reason: AdCloseReason) => {
-      setAd(null)
-      const target = pendingNextRef.current
-      pendingNextRef.current = null
-      adGateRef.current = false
-      completeSwitch(target)
+      if (!pending) return
+      completeSwitch(pending)
     },
     [completeSwitch],
   )
@@ -527,7 +497,7 @@ export function PlayerView({
   }
 
   function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
-    if (episodesOpen || adGateRef.current) return
+    if (episodesOpen) return
     if (Math.abs(event.deltaY) < 20) return
     const now = Date.now()
     if (now - wheelLockRef.current < 800) return
@@ -553,7 +523,7 @@ export function PlayerView({
   function handleTouchEnd(event: React.TouchEvent<HTMLDivElement>) {
     const start = touchStartRef.current
     touchStartRef.current = null
-    if (!start || episodesOpen || adGateRef.current) return
+    if (!start || episodesOpen) return
     const touch = event.changedTouches[0]
     if (!touch) return
     const deltaX = touch.clientX - start.x
@@ -752,8 +722,6 @@ export function PlayerView({
           </div>
         </div>
       )}
-
-      {ad && <AdInterstitial ad={ad} onClose={finishAd} />}
 
       {showNextStory && (
         <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md">
