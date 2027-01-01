@@ -172,7 +172,7 @@ async function fetchBrowserVast(): Promise<TagOutcome | null> {
   try {
     for (let depth = 0; depth < MAX_WRAPPERS; depth += 1) {
       const xml = await fetchText(url)
-      if (!xml.includes('<VAST')) return null
+      if (!/<VAST\b/i.test(xml)) return null
       const document = parseXml(xml)
       if (!document) return null
 
@@ -196,6 +196,29 @@ export type InterstitialAdResult =
   | { status: 'ad'; ad: VastAd }
   | { status: 'empty' }
   | { status: 'blocked' }
+
+async function fetchServerVast(): Promise<VastAd | null> {
+  try {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
+    let xml: string
+    try {
+      const response = await fetch('/api/player/vast', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal: controller.signal,
+      })
+      if (!response.ok) return null
+      xml = await response.text()
+    } finally {
+      window.clearTimeout(timer)
+    }
+    if (!/<VAST\\b/i.test(xml)) return null
+    return parseVast(xml)
+  } catch {
+    return null
+  }
+}
 
 export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
   if (typeof window === 'undefined') return { status: 'empty' }
@@ -234,6 +257,11 @@ export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
       await new Promise((resolve) => window.setTimeout(resolve, 250))
     }
   }
+
+  // The browser request can be blocked by provider CORS rules. Retry through
+  // our same-origin route, which fetches the VAST document server-side.
+  const serverAd = await fetchServerVast()
+  if (serverAd) return { status: 'ad', ad: serverAd }
 
   return !reachedProvider && sawBlocked ? { status: 'blocked' } : { status: 'empty' }
 }
