@@ -5,5 +5,5 @@
       "schedule": "0 6 * * *"
     }
   ],
-  "buildCommand": "pnpm run build:next"
+  "buildCommand": "if [ \"$RUN_DB_MIGRATION\" = \"true\" ]; then DATABASE_URL=\"$PRISMA_DATABASE_URL\" node scripts/migrate-to-prisma-postgres.mjs; fi && pnpm run build:next"
 }
