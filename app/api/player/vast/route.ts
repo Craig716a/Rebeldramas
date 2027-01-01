@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
-const TAG_URL = 'https://hdacode.com/get_data?blockID=458867&format=vast&page=rebeldramas.com&keywords=Mainstream%2C%20lifestyle'
+const TAG_URL = 'https://hdacode.com/get_data?blockID=458867&format=vast&page=https%3A%2F%2Frebeldramas.com&keywords=Mainstream%2C%20lifestyle'
 const TIMEOUT_MS = 7000
 const MAX_WRAPPERS = 6
 
