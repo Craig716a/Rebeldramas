@@ -80,7 +80,7 @@ export async function GET(
     // Direct-only mode: all HLS resources remain on the upstream provider.
     const rewritten = rewritePlaylist(result.body, result.playlistUrl, { direct: true })
 
-    return new NextResponse(rewritten.body, {
+    return new NextResponse(rewritten, {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',
