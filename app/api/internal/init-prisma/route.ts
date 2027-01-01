@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const connectionString = process.env.PRISMA_DATABASE_URL
-  if (!connectionString || !/^postgres(ql)?:\\/\\//.test(connectionString)) {
+  if (!connectionString || !(connectionString.startsWith('postgres://') || connectionString.startsWith('postgresql://'))) {
     return NextResponse.json({ error: 'Direct Prisma Postgres URL is not configured.' }, { status: 503 })
   }
   const pool = new Pool({ connectionString, max: 1, ssl: { rejectUnauthorized: false } })
