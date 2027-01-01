@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "sync:catalog": "node scripts/sync-dramabee.mjs",
+    "migrate:prisma-postgres": "node scripts/migrate-to-prisma-postgres.mjs",
     "extract:dramas": "node scripts/extract-dramas.mjs",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
