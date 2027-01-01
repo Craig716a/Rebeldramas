@@ -17,7 +17,6 @@ import {
   type OptimisticUpdater,
   type ViewerContextValue,
 } from '@/components/viewer-context'
-import type { PlaybackPlan } from '@/lib/playback-types'
 import type { ViewerAction, ViewerState } from '@/lib/types'
 import type { CatalogResponse } from '@/lib/use-catalog'
 import { cn } from '@/lib/utils'
@@ -39,7 +38,6 @@ async function fetcher(url: string): Promise<Payload> {
 type AppShellProps = {
   initialState: ViewerState | null
   initialPlay?: { dramaId: string; episode?: number } | null
-  initialPlayback?: PlaybackPlan | null
   initialFeed?: CatalogResponse | null
   homeSeo?: ReactNode
 }
@@ -47,7 +45,6 @@ type AppShellProps = {
 export function AppShell({
   initialState,
   initialPlay,
-  initialPlayback,
   initialFeed,
   homeSeo,
 }: AppShellProps) {
@@ -196,7 +193,6 @@ export function AppShell({
                   onImmersiveChange={setFeedImmersive}
                   launchRequest={launchRequest}
                   onLaunchHandled={() => setLaunchRequest(null)}
-                  initialPlayback={initialPlayback}
                 />
               )}
               {tab === 'rewards' && <RewardsView />}

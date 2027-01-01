@@ -8,7 +8,6 @@ import { PlayerView } from '@/components/player-view'
 import { PreviewVideo } from '@/components/preview-video'
 import { useViewer } from '@/components/viewer-context'
 import type { Drama } from '@/lib/dramas'
-import type { PlaybackPlan } from '@/lib/playback-types'
 import { jsonFetcher, type CatalogResponse } from '@/lib/use-catalog'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
 import { cn } from '@/lib/utils'
@@ -19,7 +18,6 @@ type ForYouViewProps = {
   onImmersiveChange: (immersive: boolean) => void
   launchRequest: LaunchRequest
   onLaunchHandled: () => void
-  initialPlayback?: PlaybackPlan | null
 }
 
 type PlayerSession = { key: number; episode: number; seconds: number }
@@ -73,7 +71,6 @@ export function ForYouView({
   onImmersiveChange,
   launchRequest,
   onLaunchHandled,
-  initialPlayback,
 }: ForYouViewProps) {
   const { state, runAction, notify, navigate } = useViewer()
   const [dramas, setDramas] = useState<Drama[]>(() => cachedFeed?.dramas ?? [])
@@ -295,7 +292,6 @@ export function ForYouView({
         drama={drama}
         initialEpisode={player.episode}
         initialSeconds={player.seconds}
-        initialPlayback={initialPlayback?.dramaId === drama.id ? initialPlayback : null}
         onExit={handleExit}
         onNextDrama={handleNextDrama}
       />

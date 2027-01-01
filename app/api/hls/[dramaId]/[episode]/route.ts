@@ -8,7 +8,6 @@ import {
   isBlockedFromServer,
   rewritePlaylistForPlayback,
 } from '@/lib/hls'
-import { embedPlayerUrl } from '@/lib/site'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -79,7 +78,11 @@ export async function GET(
 
     const url = new URL(request.url)
     const rewritten = await rewritePlaylistForPlayback(result.body, result.playlistUrl, url.origin, {
-      forceProxy: true,
+      // Segments are handed to the browser as direct mirror URLs whenever the
+      // mirror allows it, so one episode costs a single playlist request here
+      // instead of one Worker request per ~500 KB fragment. `?proxy=1` is the
+      // player's silent retry and still asks for the full relay path.
+      forceProxy: url.searchParams.get('proxy') === '1',
       // Players without MSE (iOS Safari) fetch segments outside CORS, so they
       // can load mirrors whose only issue is a missing CORS header.
       native: url.searchParams.get('native') === '1',
@@ -91,15 +94,16 @@ export async function GET(
       return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
     }
 
-    // Always relay HLS media through our stream route. This avoids slow CORS
-    // probing and keeps playlist and segment loading on one consistent path.
     return new NextResponse(rewritten.body, {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',
-        // Episode playlists are VOD manifests. Share the rewritten manifest briefly at the CDN so
-        // every viewer does not repeat the upstream fetch and browser-access probes.
-        'Cache-Control': 'public, max-age=15, s-maxage=60, stale-while-revalidate=300',
+        // Episode playlists are VOD manifests whose URLs are stable. Share the
+        // rewritten manifest at the CDN so opening an episode does not hit the
+        // Worker at all for viewers behind the same edge cache.
+        'Cache-Control': rewritten.proxied
+          ? 'private, max-age=60'
+          : 'public, max-age=60, s-maxage=600, stale-while-revalidate=3600',
       },
     })
   } catch (error) {
