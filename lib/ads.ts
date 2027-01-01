@@ -213,7 +213,7 @@ async function fetchServerVast(): Promise<VastAd | null> {
     } finally {
       window.clearTimeout(timer)
     }
-    if (!/<VAST\\b/i.test(xml)) return null
+    if (!/<VAST\b/i.test(xml)) return null
     return parseVast(xml)
   } catch {
     return null
