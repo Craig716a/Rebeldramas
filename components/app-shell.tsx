@@ -17,7 +17,7 @@ import {
   type OptimisticUpdater,
   type ViewerContextValue,
 } from '@/components/viewer-context'
-import type { ViewerAction, ViewerState } from '@/lib/types'
+import { GUEST_STATE, type ViewerAction, type ViewerState } from '@/lib/types'
 import type { CatalogResponse } from '@/lib/use-catalog'
 import { cn } from '@/lib/utils'
 
@@ -74,7 +74,8 @@ export function AppShell({
   const queueRef = useRef<Promise<void>>(Promise.resolve())
   const dataRef = useRef<Payload | undefined>(data)
   dataRef.current = data
-  const state = data?.state
+  // Render the catalogue immediately; viewer data can hydrate in the background.
+  const state = data?.state ?? GUEST_STATE
 
   useEffect(() => {
     try {
@@ -164,8 +165,7 @@ export function AppShell({
     setFeedImmersive(false)
   }, [])
 
-  const contextValue = useMemo<ViewerContextValue | null>(() => {
-    if (!state) return null
+  const contextValue = useMemo<ViewerContextValue>(() => {
     return {
       state,
       tab,
