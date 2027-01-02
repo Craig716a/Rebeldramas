@@ -46,18 +46,3 @@ export async function POST(request: NextRequest) {
     await pool.end()
   }
 }
-
-
-/**
- * One-time bootstrap trigger. It only runs idempotent CREATE TABLE/INDEX IF NOT EXISTS
- * statements defined above; remove this GET export after the database is initialised.
- */
-export async function GET(request: NextRequest) {
-  const internalRequest = new NextRequest(request.url, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${process.env.DB_INIT_SECRET ?? ''}`,
-    },
-  })
-  return POST(internalRequest)
-}
