@@ -11,13 +11,13 @@
  * the run instead of silently dropping data.
  *
  * Usage:
- *   NEON_SOURCE_DATABASE_URL=postgres://... DATABASE_URL=postgres://... \
+ *   NEON_SOURCE_DATABASE_URL=postgres://... PRISMA_DATABASE_URL=postgres://... \
  *     node scripts/migrate-to-prisma-postgres.mjs
  */
 import { Client } from 'pg'
 
 const SOURCE_URL = process.env.NEON_SOURCE_DATABASE_URL ?? process.env.SOURCE_DATABASE_URL
-const TARGET_URL = process.env.DATABASE_URL
+const TARGET_URL = process.env.PRISMA_DATABASE_URL ?? process.env.DATABASE_URL
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS dramas (
@@ -183,8 +183,6 @@ const TABLES = [
   { name: 'catalog_sync_state', columns: ['id', 'last_checked_at', 'last_new_at', 'last_error'] },
 ]
 
-const MAX_BIND_PARAMS = 60000
-
 function fail(message) {
   console.error(`\n✖ ${message}\n`)
   process.exit(1)
@@ -229,28 +227,39 @@ async function countRows(client, tableName) {
 
 async function copyTable(source, target, table, columns) {
   const projection = columns.map((column) => `"${column}"`).join(', ')
-  const { rows } = await source.query(
-    `SELECT ${projection} FROM "${table.name}" ORDER BY ${projection}`,
-  )
-  if (rows.length === 0) return 0
+  const cursorName = `migration_${table.name}`
+  const fetchSize = 2000
+  let copied = 0
 
-  const batchSize = Math.max(1, Math.floor(MAX_BIND_PARAMS / columns.length))
-  for (let offset = 0; offset < rows.length; offset += batchSize) {
-    const batch = rows.slice(offset, offset + batchSize)
-    const params = []
-    const tuples = batch.map((row) => {
-      const placeholders = columns.map((column) => {
-        params.push(row[column])
-        return `$${params.length}`
+  await source.query(
+    `DECLARE "${cursorName}" NO SCROLL CURSOR FOR
+      SELECT ${projection} FROM "${table.name}" ORDER BY ${projection}`,
+  )
+
+  try {
+    while (true) {
+      const { rows } = await source.query(`FETCH FORWARD ${fetchSize} FROM "${cursorName}"`)
+      if (rows.length === 0) break
+
+      const params = []
+      const tuples = rows.map((row) => {
+        const placeholders = columns.map((column) => {
+          params.push(row[column])
+          return `$${params.length}`
+        })
+        return `(${placeholders.join(', ')})`
       })
-      return `(${placeholders.join(', ')})`
-    })
-    await target.query(
-      `INSERT INTO "${table.name}" (${projection}) VALUES ${tuples.join(', ')}`,
-      params,
-    )
+      await target.query(
+        `INSERT INTO "${table.name}" (${projection}) VALUES ${tuples.join(', ')}`,
+        params,
+      )
+      copied += rows.length
+    }
+  } finally {
+    await source.query(`CLOSE "${cursorName}"`)
   }
-  return rows.length
+
+  return copied
 }
 
 async function main() {
@@ -298,12 +307,10 @@ async function main() {
       )
     }
 
-    console.log('→ Creating schema and copying rows in a single transaction')
+    console.log('→ Creating schema and copying rows in a single target transaction')
+    await source.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
     await target.query('BEGIN')
     await target.query(SCHEMA_SQL)
-
-    const truncateList = TABLES.map((table) => `"${table.name}"`).join(', ')
-    await target.query(`TRUNCATE ${truncateList} RESTART IDENTITY`)
 
     const copied = new Map()
     for (const table of present) {
@@ -336,7 +343,7 @@ async function main() {
       const actualCount = await countRows(target, table.name)
       console.log(`  ${table.name.padEnd(20)} ${actualCount}`)
     }
-    console.log('\nNext: set DATABASE_URL to the Prisma Postgres URL, then remove NEON_SOURCE_DATABASE_URL.')
+    console.log('\nThe app prefers PRISMA_DATABASE_URL. Keep NEON_SOURCE_DATABASE_URL only until the migrated data is verified.')
   } catch (cause) {
     try {
       await target.query('ROLLBACK')

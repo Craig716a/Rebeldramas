@@ -31,7 +31,7 @@ const MAX_PROBES_PER_DRAMA = 14
 const TRAVERSED_DENIED = new Set()
 
 function loadEnv() {
-  if (process.env.DATABASE_URL) return
+  if (process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL) return
   const envPath = path.join(process.cwd(), '.env.development.local')
   if (!fs.existsSync(envPath)) return
   for (const line of fs.readFileSync(envPath, 'utf8').split('\n')) {
@@ -424,14 +424,15 @@ async function extractPlayback(db, limit) {
 
 async function main() {
   loadEnv()
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is missing')
+  const databaseUrl = process.env.PRISMA_DATABASE_URL ?? process.env.DATABASE_URL
+  if (!databaseUrl) throw new Error('PRISMA_DATABASE_URL or DATABASE_URL is missing')
   const args = process.argv.slice(2)
   const episodesOnly = args.includes('--episodes-only')
   const playbackOnly = args.includes('--playback-only')
   const limitArg = args.find((arg) => arg.startsWith('--limit='))
   const limit = limitArg ? Number(limitArg.split('=')[1]) : 0
 
-  const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: CONCURRENCY + 3 })
+  const db = new pg.Pool({ connectionString: databaseUrl, max: CONCURRENCY + 3 })
   await ensureColumns(db)
 
   if (!playbackOnly) await extractEpisodes(db, limit)
