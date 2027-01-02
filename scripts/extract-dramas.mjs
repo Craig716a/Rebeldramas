@@ -58,9 +58,19 @@ function absoluteUpstreamUrl(url) {
   }
 }
 
+// cdn*.nsstorage.space rejects cross-site requests (hotlink protection) and
+// Cloudflare bot-blocks datacenter IPs, so neither the app server nor a
+// viewer's browser can load it. DramaBee serves the identical files from its
+// own origin under /px/ with a wildcard CORS grant and Range support.
+const NSSTORAGE_HOST = /^cdn\d+\.nsstorage\.space$/i
+
 function corsPreferredMediaUrls(url) {
   try {
     const parsed = new URL(url)
+    if (NSSTORAGE_HOST.test(parsed.hostname)) {
+      const relayed = `${ORIGIN}/px/${parsed.host}${parsed.pathname}${parsed.search}`
+      return [relayed, parsed.toString()]
+    }
     if (!MYDRAMAWAVE_HOST.test(parsed.hostname)) return [url]
     const current = parsed.hostname.toLowerCase()
     const siblings = MYDRAMAWAVE_CORS_HOSTS.filter((host) => host !== current).map((host) => {
@@ -168,7 +178,9 @@ function playlistPrefixKey(url) {
   try {
     const parsed = new URL(url)
     const segments = parsed.pathname.split('/').filter(Boolean)
-    return `${parsed.origin}/${segments.slice(0, 1).join('/')}/`
+    // Relayed mirrors live under /px/<mirror host>/..., so key on the mirror.
+    const depth = segments[0] === 'px' ? 2 : 1
+    return `${parsed.origin}/${segments.slice(0, depth).join('/')}/`
   } catch {
     return url
   }

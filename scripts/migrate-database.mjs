@@ -2,8 +2,9 @@
 /**
  * Copies the Rebel Dramas database between two Postgres servers.
  *
- * Source: the existing Neon database (read-only use).
- * Target: the Prisma Postgres database that will host production.
+ * Source: SOURCE_DATABASE_URL (read-only use; the database being retired).
+ * Target: TARGET_DATABASE_URL, or the app's active database
+ *         (PRISMA_DATABASE_URL then DATABASE_URL).
  *
  * The schema is created from the definitions below, which mirror lib/db/schema.ts
  * plus the catalog_sync_state table created at runtime by lib/catalog-sync.ts.
@@ -11,15 +12,33 @@
  * the run instead of silently dropping data.
  *
  * Usage:
- *   NEON_SOURCE_DATABASE_URL=postgres://... PRISMA_DATABASE_URL=postgres://... \\
- *     node scripts/migrate-to-prisma-postgres.mjs
- *   PRISMA_DATABASE_URL=postgres://... node scripts/migrate-to-prisma-postgres.mjs --schema-only
-
+ *   SOURCE_DATABASE_URL=postgres://... TARGET_DATABASE_URL=postgres://... \\
+ *     node scripts/migrate-database.mjs
+ *   DATABASE_URL=postgres://... node scripts/migrate-database.mjs --schema-only
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { Client } from 'pg'
 
-const SOURCE_URL = process.env.NEON_SOURCE_DATABASE_URL ?? process.env.SOURCE_DATABASE_URL
-const TARGET_URL = process.env.PRISMA_DATABASE_URL ?? process.env.DATABASE_URL
+function loadEnv() {
+  const envPath = path.join(process.cwd(), '.env.development.local')
+  if (!fs.existsSync(envPath)) return
+  for (const line of fs.readFileSync(envPath, 'utf8').split('\n')) {
+    const match = /^\s*([\w.-]+)\s*=\s*(.*)\s*$/.exec(line)
+    if (!match) continue
+    let value = match[2].trim()
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1)
+    }
+    process.env[match[1]] ??= value
+  }
+}
+
+loadEnv()
+
+const SOURCE_URL = process.env.SOURCE_DATABASE_URL
+const TARGET_URL =
+  process.env.TARGET_DATABASE_URL ?? process.env.PRISMA_DATABASE_URL ?? process.env.DATABASE_URL
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS dramas (
@@ -266,8 +285,8 @@ async function copyTable(source, target, table, columns) {
 
 async function main() {
   const schemaOnly = process.argv.includes('--schema-only')
-  if (!schemaOnly) assertConnectionString('NEON_SOURCE_DATABASE_URL', SOURCE_URL)
-  assertConnectionString('DATABASE_URL (Prisma Postgres)', TARGET_URL)
+  if (!schemaOnly) assertConnectionString('SOURCE_DATABASE_URL', SOURCE_URL)
+  assertConnectionString('TARGET_DATABASE_URL', TARGET_URL)
   if (!schemaOnly && SOURCE_URL === TARGET_URL) fail('Source and target connection strings are identical.')
 
   const source = schemaOnly
@@ -280,7 +299,7 @@ async function main() {
 
   try {
     if (schemaOnly) {
-      console.log('→ Ensuring Prisma tables match the application schema without altering rows')
+      console.log('→ Ensuring target tables match the application schema without altering rows')
       await target.query('BEGIN')
       await target.query(SCHEMA_SQL)
       await target.query('INSERT INTO catalog_sync_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING')
@@ -331,7 +350,7 @@ async function main() {
     if (targetTables.length > 0) {
       fail(
         `Target database is not empty (found: ${targetTables.join(', ')}). ` +
-          `Refusing to replace existing data; use a fresh Prisma Postgres database.`,
+          `Refusing to replace existing data; use a fresh, empty target database.`,
       )
     }
 
@@ -371,7 +390,9 @@ async function main() {
       const actualCount = await countRows(target, table.name)
       console.log(`  ${table.name.padEnd(20)} ${actualCount}`)
     }
-    console.log('\nThe app prefers PRISMA_DATABASE_URL. Keep NEON_SOURCE_DATABASE_URL only until the migrated data is verified.')
+    console.log(
+      '\nThe app reads PRISMA_DATABASE_URL before DATABASE_URL. Remove PRISMA_DATABASE_URL once the copied data is verified so the app uses the new target database.',
+    )
   } catch (cause) {
     try {
       await target.query('ROLLBACK')
