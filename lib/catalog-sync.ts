@@ -510,7 +510,7 @@ function parseTropeIndex(html: string): UpstreamTrope[] {
 }
 
 /** Imports DramaBee's real trope index and associates each trope with its listed dramas. */
-export async function syncDramaBeeTropeCatalog(): Promise<{ tropes: number; associations: number }> {
+export async function syncDramaBeeTropeCatalog(offset = 0, limit = 8): Promise<{ tropes: number; associations: number; nextOffset: number | null }> {
   const response = await fetch(`${ORIGIN}/tropes`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', Referer: `${ORIGIN}/` },
     cache: 'no-store',
@@ -536,7 +536,8 @@ export async function syncDramaBeeTropeCatalog(): Promise<{ tropes: number; asso
     }
   })
 
-  await runWithConcurrency(tropeIndex, 6, async (trope) => {
+  const batch = tropeIndex.slice(Math.max(0, offset), Math.max(0, offset) + Math.min(12, Math.max(1, limit)))
+  await runWithConcurrency(batch, 4, async (trope) => {
     const pageResponse = await fetch(`${ORIGIN}/trope/${trope.slug}`, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', Referer: `${ORIGIN}/tropes` },
       cache: 'no-store',
@@ -560,5 +561,6 @@ export async function syncDramaBeeTropeCatalog(): Promise<{ tropes: number; asso
     })
     associations += cards.length
   })
-  return { tropes: tropeIndex.length, associations }
+  const next = offset + batch.length
+  return { tropes: tropeIndex.length, associations, nextOffset: next < tropeIndex.length ? next : null }
 }
