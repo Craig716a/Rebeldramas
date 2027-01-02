@@ -13,12 +13,11 @@ type CloudflareDatabaseEnv = {
 /**
  * Create a request-scoped Drizzle client.
  *
- * Cloudflare uses Hyperdrive for pooled connections to Neon. Vercel and local
- * development continue to use DATABASE_URL, so the existing deployment remains
- * compatible while the Cloudflare version is tested separately.
+ * Cloudflare uses Hyperdrive. Vercel and local development prefer the configured
+ * Prisma Postgres URL, with DATABASE_URL retained as a compatibility fallback.
  */
 export const getDb = cache(() => {
-  let connectionString = process.env.DATABASE_URL
+  let connectionString = process.env.PRISMA_DATABASE_URL ?? process.env.DATABASE_URL
 
   try {
     const { env } = getCloudflareContext()

@@ -10,7 +10,7 @@ const CONCURRENCY = 6
 const MAX_NEW_PAGES = 260
 
 function loadEnv() {
-  if (process.env.DATABASE_URL) return
+  if (process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL) return
   const envPath = path.join(process.cwd(), '.env.development.local')
   if (!fs.existsSync(envPath)) return
   for (const line of fs.readFileSync(envPath, 'utf8').split('\n')) {
@@ -217,9 +217,10 @@ function extractFeaturedTropes(html) {
 
 async function main() {
   loadEnv()
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is missing')
-  const tropesOnly = process.argv.includes('--tropes-only')
-  const db = new Client({ connectionString: process.env.DATABASE_URL })
+  const databaseUrl = process.env.PRISMA_DATABASE_URL ?? process.env.DATABASE_URL
+  if (!databaseUrl) throw new Error('PRISMA_DATABASE_URL or DATABASE_URL is missing')
+
+  const db = new Client({ connectionString: databaseUrl })
   await db.connect()
   await ensureSchema(db)
 
