@@ -142,9 +142,13 @@ export default async function DramaPage({ params }: Params) {
 
       <article>
         <header className="flex flex-col gap-5 sm:flex-row sm:items-start">
-          <div className="relative mx-auto aspect-[3/4] w-[196px] shrink-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-surface-raised shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] sm:mx-0 sm:w-[216px]">
+          <a
+            href={playPath(drama.id, 1)}
+            aria-label={`Watch ${drama.title} from episode 1`}
+            className="relative mx-auto block aspect-[3/4] w-[196px] shrink-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-surface-raised shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:mx-0 sm:w-[216px]"
+          >
             <PosterImage drama={drama} priority sizes="216px" />
-          </div>
+          </a>
 
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-primary">
@@ -185,13 +189,13 @@ export default async function DramaPage({ params }: Params) {
             )}
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <Link
+              <a
                 href={playPath(drama.id, 1)}
                 className="inline-flex h-12 items-center gap-2 rounded-full bg-primary px-6 text-[14.5px] font-bold text-primary-foreground shadow-[0_12px_30px_-12px] shadow-primary/70 transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Play className="size-4 fill-current" aria-hidden="true" />
                 Watch Now
-              </Link>
+              </a>
               <span className="text-[12px] text-muted-foreground">
                 Starts at episode 1 · {drama.episodeCount} episodes
               </span>
@@ -238,13 +242,13 @@ export default async function DramaPage({ params }: Params) {
             <ul className="mt-4 grid grid-cols-5 gap-2 sm:grid-cols-8">
               {Array.from({ length: visibleEpisodes }, (_, index) => index + 1).map((number) => (
                 <li key={number}>
-                  <Link
+                  <a
                     href={playPath(drama.id, number)}
                     aria-label={`Watch ${drama.title} episode ${number}`}
                     className="flex h-10 items-center justify-center rounded-lg border border-white/[0.08] bg-surface text-[12.5px] font-semibold tabular-nums text-foreground transition hover:border-primary/50 hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {number}
-                  </Link>
+                  </a>
                 </li>
               ))}
             </ul>
