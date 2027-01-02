@@ -11,8 +11,10 @@
  * the run instead of silently dropping data.
  *
  * Usage:
- *   NEON_SOURCE_DATABASE_URL=postgres://... PRISMA_DATABASE_URL=postgres://... \
+ *   NEON_SOURCE_DATABASE_URL=postgres://... PRISMA_DATABASE_URL=postgres://... \\
  *     node scripts/migrate-to-prisma-postgres.mjs
+ *   PRISMA_DATABASE_URL=postgres://... node scripts/migrate-to-prisma-postgres.mjs --schema-only
+
  */
 import { Client } from 'pg'
 
@@ -263,17 +265,43 @@ async function copyTable(source, target, table, columns) {
 }
 
 async function main() {
-  assertConnectionString('NEON_SOURCE_DATABASE_URL', SOURCE_URL)
+  const schemaOnly = process.argv.includes('--schema-only')
+  if (!schemaOnly) assertConnectionString('NEON_SOURCE_DATABASE_URL', SOURCE_URL)
   assertConnectionString('DATABASE_URL (Prisma Postgres)', TARGET_URL)
-  if (SOURCE_URL === TARGET_URL) fail('Source and target connection strings are identical.')
+  if (!schemaOnly && SOURCE_URL === TARGET_URL) fail('Source and target connection strings are identical.')
 
-  const source = new Client({ connectionString: SOURCE_URL, ssl: { rejectUnauthorized: false } })
+  const source = schemaOnly
+    ? null
+    : new Client({ connectionString: SOURCE_URL, ssl: { rejectUnauthorized: false } })
   const target = new Client({ connectionString: TARGET_URL, ssl: { rejectUnauthorized: false } })
 
-  await source.connect()
+  if (source) await source.connect()
   await target.connect()
 
   try {
+    if (schemaOnly) {
+      console.log('→ Ensuring Prisma tables match the application schema without altering rows')
+      await target.query('BEGIN')
+      await target.query(SCHEMA_SQL)
+      await target.query('INSERT INTO catalog_sync_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING')
+      const initialized = await listTables(target)
+      for (const table of TABLES) {
+        if (!initialized.includes(table.name)) fail(`Schema initialization did not create "${table.name}".`)
+        const actual = await tableColumns(target, table.name)
+        const missing = table.columns.filter((column) => !actual.includes(column))
+        const extra = actual.filter((column) => !table.columns.includes(column))
+        if (missing.length > 0 || extra.length > 0) {
+          fail(
+            `Column mismatch on "${table.name}". Missing: [${missing.join(', ')}] ` +
+              `Unexpected: [${extra.join(', ')}].`,
+          )
+        }
+      }
+      await target.query('COMMIT')
+      console.log(`✔ Schema verified (${TABLES.length} tables). Existing rows were preserved; no source data was copied.`)
+      return
+    }
+
     const expected = new Map(TABLES.map((table) => [table.name, table.columns]))
     const sourceTables = await listTables(source)
     const unexpected = sourceTables.filter((name) => !expected.has(name))
@@ -352,7 +380,7 @@ async function main() {
     }
     throw cause
   } finally {
-    await source.end().catch(() => {})
+    await source?.end().catch(() => {})
     await target.end().catch(() => {})
   }
 }

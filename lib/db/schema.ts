@@ -108,3 +108,10 @@ export const rewardEvents = pgTable('reward_events', {
   note: text('note').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const catalogSyncState = pgTable('catalog_sync_state', {
+  id: integer('id').primaryKey(),
+  lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+  lastNewAt: timestamp('last_new_at', { withTimezone: true }),
+  lastError: text('last_error'),
+})
