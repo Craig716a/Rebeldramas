@@ -4,6 +4,7 @@ import { getDb } from './db'
 import { dramaEpisodes, dramas, dramaTropes, tropes } from './db/schema'
 import type { Drama } from './dramas'
 import { GENRES, type Genre } from './genres'
+import { corsPreferredMediaUrls } from './hls'
 
 const ORIGIN = 'https://dramabee.app'
 const USER_AGENT =
@@ -52,7 +53,7 @@ async function previewUrlsByDrama(ids: string[]): Promise<Map<string, string>> {
       ),
     )
   for (const row of rows) {
-    if (row.playUrl) map.set(row.dramaId, row.playUrl)
+    if (row.playUrl) map.set(row.dramaId, corsPreferredMediaUrls(row.playUrl)[0])
   }
   return map
 }

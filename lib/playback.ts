@@ -172,7 +172,7 @@ export async function getPlaybackPlan(dramaId: string): Promise<PlaybackPlan | n
       episodes: stored.map((row) => ({
         number: row.number,
         mode: 'embed',
-        url: absoluteUpstreamUrl(row.url),
+        url: corsPreferredMediaUrls(absoluteUpstreamUrl(row.url))[0],
       })),
     }
   }
@@ -182,7 +182,8 @@ export async function getPlaybackPlan(dramaId: string): Promise<PlaybackPlan | n
     episodes: stored.map((row) => ({
       number: row.number,
       mode: row.playMode === 'direct' ? 'direct' : 'embed',
-      url: row.playUrl ?? absoluteUpstreamUrl(row.url),
+      // Stored verdicts can predate the relay for blocked CDN hosts.
+      url: corsPreferredMediaUrls(row.playUrl ?? absoluteUpstreamUrl(row.url))[0],
     })),
   }
 }

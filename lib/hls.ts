@@ -79,10 +79,20 @@ const MYDRAMAWAVE_CORS_HOSTS = [
   'video-v10.mydramawave.com',
 ]
 
+// cdn*.nsstorage.space rejects cross-site requests (hotlink protection) and
+// Cloudflare bot-blocks datacenter IPs, so neither our server nor a viewer's
+// browser can load it. DramaBee serves the identical files from its own origin
+// under /px/ with a wildcard CORS grant and Range support, which both can use.
+const NSSTORAGE_HOST = /^cdn\d+\.nsstorage\.space$/i
+
 /** Upstream URLs to try for a playlist, best first. Unrelated hosts pass through. */
 export function corsPreferredMediaUrls(url: string): string[] {
   try {
     const parsed = new URL(url)
+    if (NSSTORAGE_HOST.test(parsed.hostname)) {
+      const relayed = `${ORIGIN}/px/${parsed.host}${parsed.pathname}${parsed.search}`
+      return [relayed, parsed.toString()]
+    }
     if (!MYDRAMAWAVE_HOST.test(parsed.hostname)) return [url]
     const current = parsed.hostname.toLowerCase()
     const siblings = MYDRAMAWAVE_CORS_HOSTS.filter((host) => host !== current).map((host) => {

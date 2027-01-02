@@ -26,9 +26,10 @@ async function loadPlaylist(
   if (!target) return { ok: false, status: 404 }
 
   const playlistUrl = absoluteUpstreamUrl(target.url)
+  const candidates = corsPreferredMediaUrls(playlistUrl)
   let rejected: Response | null = null
 
-  for (const candidate of corsPreferredMediaUrls(playlistUrl)) {
+  for (const candidate of candidates) {
     const upstream = await fetchUpstreamMedia(candidate)
     if (!upstream.ok) {
       console.error('[v0] Playlist upstream rejected:', dramaId, episode, candidate, upstream.status)
@@ -48,7 +49,7 @@ async function loadPlaylist(
   return {
     ok: false,
     status: 502,
-    directUrl: rejected && isBlockedFromServer(rejected.status) ? playlistUrl : undefined,
+    directUrl: rejected && isBlockedFromServer(rejected.status) ? candidates[0] : undefined,
   }
 }
 
