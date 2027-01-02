@@ -275,7 +275,7 @@ export default async function DramaPage({ params }: Params) {
             <ul className="mt-4 grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3">
               {related.map((item) => (
                 <li key={item.id}>
-                  <DramaCard drama={item} sizes="(max-width: 640px) 45vw, 220px" />
+                  <DramaCard drama={item} sizes="(max-width: 640px) 45vw, 220px" play />
                 </li>
               ))}
             </ul>
