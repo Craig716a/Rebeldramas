@@ -307,12 +307,10 @@ async function main() {
       )
     }
 
-    console.log('→ Creating schema on the target database')
-    await target.query(SCHEMA_SQL)
-
-    console.log('→ Copying rows in a consistent source snapshot')
+    console.log('→ Creating schema and copying rows in a single target transaction')
     await source.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
     await target.query('BEGIN')
+    await target.query(SCHEMA_SQL)
 
     const copied = new Map()
     for (const table of present) {

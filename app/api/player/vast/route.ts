@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
-const TAG_URL = 'https://s.magsrv.com/v1/vast.php?idzone=6156332'
+const TAG_URL = ''
 const TIMEOUT_MS = 7000
 const MAX_WRAPPERS = 6
 
@@ -37,6 +37,7 @@ async function fetchXml(url: string): Promise<string> {
 }
 
 export async function GET() {
+  if (!TAG_URL) return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
   try {
     let url = TAG_URL
     const visited = new Set<string>()

@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
 
-const DEFAULT_TAG_URL =
-  'https://s.magsrv.com/v1/vast.php?idzone=6156332'
+const DEFAULT_TAG_URL: string | null = null
 
 // Neutral first-party path: ad blockers match URLs containing "ads", which
 // would otherwise prevent the browser from learning the VAST tag URL.

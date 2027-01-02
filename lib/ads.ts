@@ -10,7 +10,7 @@ export type VastAd = {
   tracking: Record<string, string[]>
 }
 
-const AD_TAG_URL = 'https://nautical-hand.com/dBm.FMzDddGyN/vEZ/GdUx/pe/mX9quyZsU/lrk/PgT/cU4/MND/UH0ENGj-UPtONFzagkwZNeT/Q/2fObQi'
+const AD_TAG_URL = ''
 const MAX_WRAPPERS = 6
 const VAST_REQUEST_TIMEOUT_MS = 7_000
 const VAST_ATTEMPTS = 2
@@ -74,7 +74,6 @@ function pickMediaFile(linear: Element): { url: string; type: string } | null {
     .filter((candidate) => {
       if (!candidate.url) return false
       if (candidate.type.includes('mp4') || candidate.type.includes('webm')) return true
-      // Some VAST tags omit the MIME type while still providing a direct MP4 URL.
       return !candidate.type && /\.mp4(?:$|[?#])/i.test(candidate.url)
     })
   if (parsed.length === 0) return null
@@ -96,8 +95,6 @@ function readLinearAd(inline: Element): VastAd | null {
     if (!media) continue
 
     const durationSeconds = parseVideoTime(firstText(linear, 'Duration')) ?? 30
-    // Honour the creative's own VAST skipoffset. If the provider does not
-    // declare one, this ad is not skippable.
     const skipAfterSeconds = parseVideoTime(linear.getAttribute('skipoffset'), durationSeconds)
 
     return {
@@ -161,18 +158,19 @@ async function fetchText(url: string): Promise<string> {
 }
 
 /**
- * Requests the ad straight from the visitor's browser, so ExoClick sees their
- * IP and device. Returns null if the browser cannot read the response (ad
- * blocker, CORS, timeout), so the caller can use the server backup.
+ * Requests the ad straight from the visitor's browser, so the provider sees
+ * their IP and device. Returns null if the browser cannot read the response
+ * (ad blocker, CORS, timeout), so the caller can use the server backup.
  */
 async function fetchBrowserVast(): Promise<TagOutcome | null> {
+  if (!AD_TAG_URL) return { kind: 'empty' }
   const inherited = emptyInherited()
   let url = AD_TAG_URL
 
   try {
     for (let depth = 0; depth < MAX_WRAPPERS; depth += 1) {
       const xml = await fetchText(url)
-      if (!xml.includes('<VAST')) return null
+      if (!/<VAST\b/i.test(xml)) return null
       const document = parseXml(xml)
       if (!document) return null
 
@@ -196,6 +194,30 @@ export type InterstitialAdResult =
   | { status: 'ad'; ad: VastAd }
   | { status: 'empty' }
   | { status: 'blocked' }
+
+async function fetchServerVast(): Promise<VastAd | null> {
+  if (!AD_TAG_URL) return null
+  try {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), VAST_REQUEST_TIMEOUT_MS)
+    let xml: string
+    try {
+      const response = await fetch('/api/player/vast', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal: controller.signal,
+      })
+      if (!response.ok) return null
+      xml = await response.text()
+    } finally {
+      window.clearTimeout(timer)
+    }
+    if (!/<VAST\b/i.test(xml)) return null
+    return parseVast(xml)
+  } catch {
+    return null
+  }
+}
 
 export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
   if (typeof window === 'undefined') return { status: 'empty' }
@@ -235,6 +257,9 @@ export async function loadInterstitialAd(): Promise<InterstitialAdResult> {
     }
   }
 
+  const serverAd = await fetchServerVast()
+  if (serverAd) return { status: 'ad', ad: serverAd }
+
   return !reachedProvider && sawBlocked ? { status: 'blocked' } : { status: 'empty' }
 }
 
@@ -253,11 +278,7 @@ function expandMacros(rawUrl: string, errorCode?: string): string {
 
 function track(url: string) {
   if (typeof window === 'undefined') return
-  // Beacons come from the visitor's own browser. A plain image beacon still
-  // fires when the ad overlay unmounts right after playback begins.
   const pixel = new Image()
-  // Keep a reference until the request settles; mobile WebKit/Blink can
-  // collect an unreferenced Image and cancel its in-flight request.
   pendingPixels.add(pixel)
   const release = () => {
     pendingPixels.delete(pixel)
