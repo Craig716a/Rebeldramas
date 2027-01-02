@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
 
     const payload: typeof result & { tropes?: Awaited<ReturnType<typeof listTropes>> } = result
     if (params.get('includeTropes') === '1') {
-      payload.tropes = await listTropes(24)
+      payload.tropes = await listTropes(323)
     }
 
     return NextResponse.json(payload, {
