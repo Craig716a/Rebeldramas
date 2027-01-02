@@ -497,12 +497,12 @@ type UpstreamTrope = { slug: string; name: string; dramaCount: number }
 
 function parseTropeIndex(html: string): UpstreamTrope[] {
   const found = new Map<string, UpstreamTrope>()
-  const pattern = /<a\\b[^>]*href=["']\\/trope\\/([a-z0-9-]+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi
+  const pattern = /<a\b[^>]*href=["']\/trope\/([a-z0-9-]+)["'][^>]*>([\s\S]*?)<\/a>/gi
   for (const match of html.matchAll(pattern)) {
     const slug = match[1]
-    const label = decodeEntities(match[2].replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim())
-    const countMatch = /(?:^|\\s)([\\d,]+)\\s*$/.exec(label)
-    const name = label.replace(/\\s+[\\d,]+\\s*$/, '').trim()
+    const label = decodeEntities(match[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim())
+    const countMatch = /(?:^|\s)([\d,]+)\s*$/.exec(label)
+    const name = label.replace(/\s+[\d,]+\s*$/, '').trim()
     if (!slug || !name) continue
     found.set(slug, { slug, name, dramaCount: countMatch ? Number(countMatch[1].replace(/,/g, '')) : 0 })
   }
