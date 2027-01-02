@@ -11,7 +11,8 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await syncDramaBeeTropeCatalog()
+    const offset = Math.max(0, Number(request.nextUrl.searchParams.get('offset') || 0) || 0)
+    const result = await syncDramaBeeTropeCatalog(offset, 8)
     return NextResponse.json({ ok: true, ...result }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('[v0] DramaBee trope sync failed:', error)
