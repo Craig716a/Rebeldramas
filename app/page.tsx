@@ -82,7 +82,7 @@ export default async function Page({
   try {
     const [catalog, tropeList, summaries] = await Promise.all([
       listCatalog({ section: 'new', limit: 48 }),
-      listTropes(24),
+      listTropes(323),
       listGenreSummaries(),
     ])
     initialFeed = { ...catalog, tropes: tropeList }
