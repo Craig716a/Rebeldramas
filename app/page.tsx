@@ -1,15 +1,18 @@
 import type { Metadata } from 'next'
-import { cookies } from 'next/headers'
 import { AppShell } from '@/components/app-shell'
 import { HomeSeo } from '@/components/home-seo'
 import { listCatalog, listGenreSummaries, listTropes, type GenreSummary } from '@/lib/catalog'
-import { DRAMA_ID_PATTERN, type Drama } from '@/lib/dramas'
+import type { Drama } from '@/lib/dramas'
 import { buildOgImageUrl, INDEXABLE_ROBOTS, SITE_LOCALE, SITE_NAME, SITE_URL } from '@/lib/site'
-import { getViewerState, isViewerId, VIEWER_COOKIE } from '@/lib/state'
-import type { ViewerState } from '@/lib/types'
 import type { CatalogResponse } from '@/lib/use-catalog'
 
-export const dynamic = 'force-dynamic'
+// Statically rendered and shared at the CDN edge. Anything visitor-specific
+// (viewer state, deep links) is loaded by the client shell instead, so crawler
+// and repeat visits never re-render this page on a function.
+export const revalidate = 300
+
+const INITIAL_FEED_LIMIT = 24
+const INITIAL_TROPE_LIMIT = 24
 
 const HOME_TITLE = 'Rebel Dramas – Watch Free Micro Dramas & Short Drama Series'
 const HOME_DESCRIPTION =
@@ -44,45 +47,15 @@ export const metadata: Metadata = {
   },
 }
 
-function parsePlayRequest(params: Record<string, string | string[] | undefined>) {
-  const candidates = [params.play, params.drama]
-  const dramaId = candidates.find(
-    (value): value is string => typeof value === 'string' && DRAMA_ID_PATTERN.test(value),
-  )
-  if (!dramaId) return null
-  const rawEpisode = typeof params.episode === 'string' ? Number(params.episode) : NaN
-  const episode = Number.isFinite(rawEpisode) && rawEpisode > 0 ? Math.floor(rawEpisode) : undefined
-  return { dramaId, episode }
-}
-
-export default async function Page({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>
-}) {
-  let initialState: ViewerState | null = null
-
-  try {
-    const jar = await cookies()
-    const viewerId = jar.get(VIEWER_COOKIE)?.value
-    if (isViewerId(viewerId)) {
-      initialState = await getViewerState(viewerId)
-    }
-  } catch (error) {
-    console.error('[v0] Could not preload viewer state:', error)
-  }
-
-  const params = await searchParams
-  const initialPlay = parsePlayRequest(params)
-
+export default async function Page() {
   let initialFeed: CatalogResponse | null = null
   let featured: Drama[] = []
   let genres: GenreSummary[] = []
 
   try {
     const [catalog, tropeList, summaries] = await Promise.all([
-      listCatalog({ section: 'new', limit: 48 }),
-      listTropes(323),
+      listCatalog({ section: 'new', limit: INITIAL_FEED_LIMIT }),
+      listTropes(INITIAL_TROPE_LIMIT),
       listGenreSummaries(),
     ])
     initialFeed = { ...catalog, tropes: tropeList }
@@ -94,8 +67,6 @@ export default async function Page({
 
   return (
     <AppShell
-      initialState={initialState}
-      initialPlay={initialPlay}
       initialFeed={initialFeed}
       homeSeo={<HomeSeo featured={featured} genres={genres} totalDramas={initialFeed?.total ?? null} />}
     />

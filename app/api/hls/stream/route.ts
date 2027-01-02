@@ -67,7 +67,7 @@ export async function GET(request: Request) {
         status: 200,
         headers: {
           'Content-Type': 'application/vnd.apple.mpegurl',
-          'Cache-Control': 'private, max-age=60',
+          'Cache-Control': 'public, max-age=60, s-maxage=3600, stale-while-revalidate=86400',
         },
       })
     }
@@ -75,7 +75,9 @@ export async function GET(request: Request) {
     const headers = new Headers({
       'Content-Type': SEGMENT_TYPES[extension] ?? (upstreamType || 'application/octet-stream'),
       'Accept-Ranges': 'bytes',
-      'Cache-Control': 'public, max-age=3600, s-maxage=86400',
+      // Segment URLs are content-addressed by their signed token, so once a
+      // segment is cached at the edge it never needs to be fetched again.
+      'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
     })
     const length = upstream.headers.get('content-length')
     if (length) headers.set('Content-Length', length)
