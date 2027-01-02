@@ -1,7 +1,7 @@
 import { inArray, or, sql } from 'drizzle-orm'
 import { seedMissingEpisodes } from './catalog'
 import { getDb } from './db'
-import { dramas } from './db/schema'
+import { dramaTropes, dramas, tropes } from './db/schema'
 import { evaluatePendingPlayback } from './playback'
 
 const ORIGIN = 'https://dramabee.app'
