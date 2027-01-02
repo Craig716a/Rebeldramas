@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
 import { SearchOverlay } from '@/components/search-overlay'
 import { useViewer } from '@/components/viewer-context'
-import { useCatalogFeed, type CatalogResponse } from '@/lib/use-catalog'
+import { useCatalogFeed, useTropes, type CatalogResponse } from '@/lib/use-catalog'
 import { cn } from '@/lib/utils'
 
 type Section = 'new' | 'short'
@@ -30,12 +30,13 @@ export function HomeView({
   const [searchOpen, setSearchOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  const { dramas, tropes, total, hasMore, loading, loadingMore, error, loadMore } = useCatalogFeed({
+  const { dramas, total, hasMore, loading, loadingMore, error, loadMore } = useCatalogFeed({
     section,
     trope,
-    limit: 48,
-    initial: initialFeed ? { key: 'new|||48', data: initialFeed } : null,
+    limit: 24,
+    initial: initialFeed ? { key: 'new|||24', data: initialFeed } : null,
   })
+  const tropes = useTropes(initialFeed?.tropes)
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
@@ -124,7 +125,7 @@ export function HomeView({
         >
           All
         </button>
-        {tropes.map((item) => {
+        {tropes.slice(0, 24).map((item) => {
           const active = trope === item.slug
           return (
             <button

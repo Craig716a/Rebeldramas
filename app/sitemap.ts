@@ -3,7 +3,7 @@ import { listDramaSitemapEntries } from '@/lib/catalog'
 import { GENRES, genrePath } from '@/lib/genres'
 import { SITE_URL } from '@/lib/site'
 
-export const revalidate = 3600
+export const revalidate = 43200
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date()

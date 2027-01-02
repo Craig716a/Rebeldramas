@@ -78,7 +78,6 @@ export function useCatalogFeed({
       search.set('limit', String(limit))
       if (trope) search.set('trope', trope)
       if (trimmedQuery) search.set('q', trimmedQuery)
-      if (replace) search.set('includeTropes', '1')
 
       const requestId = keyRef.current
       const response = await fetch(`/api/catalog?${search.toString()}`)
@@ -149,11 +148,19 @@ export function useCatalogFeed({
   return { dramas, tropes, total, hasMore, loading, loadingMore, error, loadMore }
 }
 
-export function useTropes() {
-  const { data } = useSWR<CatalogResponse>('/api/catalog?limit=1&includeTropes=1', jsonFetcher, {
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
-    revalidateIfStale: false,
-  })
+export function useTropes(initial?: TropeOption[]) {
+  const { data } = useSWR<CatalogResponse>(
+    '/api/catalog?limit=1&includeTropes=1',
+    jsonFetcher,
+    {
+      fallbackData: initial
+        ? { dramas: [], total: 0, page: 0, limit: 1, hasMore: false, tropes: initial }
+        : undefined,
+      revalidateOnMount: !initial,
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      revalidateIfStale: false,
+    },
+  )
   return data?.tropes ?? []
 }

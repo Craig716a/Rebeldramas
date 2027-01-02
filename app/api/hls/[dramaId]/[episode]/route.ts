@@ -89,10 +89,24 @@ export async function GET(
       native: url.searchParams.get('native') === '1',
     })
 
+    const forcedProxy = url.searchParams.get('proxy') === '1'
+
     // Cover previews are decorative: when the mirror refuses browsers and every
-    // segment would need the Worker relay, skip the preview and keep the poster.
+    // segment would need the relay, skip the preview and keep the poster.
     if (url.searchParams.get('preview') === '1' && rewritten.proxied) {
       return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+    }
+
+    // Relaying video segments through a function costs ~1 MB per 6-second
+    // segment in origin transfer. A browser that cannot read the mirror's
+    // segments directly is sent to the source player (same-origin there, so no
+    // relay is needed) instead. `proxy=1` is the player's explicit retry and
+    // still gets the relay path.
+    if (rewritten.proxied && !forcedProxy) {
+      return NextResponse.json(
+        { error: 'This episode plays in the source player.' },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
+      )
     }
 
     return new NextResponse(rewritten.body, {
@@ -100,10 +114,10 @@ export async function GET(
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',
         // Episode playlists are VOD manifests whose URLs are stable. Share the
-        // rewritten manifest at the CDN so opening an episode does not hit the
-        // Worker at all for viewers behind the same edge cache.
-        'Cache-Control': rewritten.proxied
-          ? 'private, max-age=60'
+        // rewritten manifest at the CDN so opening an episode does not hit a
+        // function at all for viewers behind the same edge cache.
+        'Cache-Control': forcedProxy
+          ? 'public, max-age=60, s-maxage=3600, stale-while-revalidate=86400'
           : 'public, max-age=60, s-maxage=3600, stale-while-revalidate=86400',
       },
     })

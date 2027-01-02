@@ -17,6 +17,7 @@ import {
   type OptimisticUpdater,
   type ViewerContextValue,
 } from '@/components/viewer-context'
+import { DRAMA_ID_PATTERN } from '@/lib/dramas'
 import { GUEST_STATE, type ViewerAction, type ViewerState } from '@/lib/types'
 import type { CatalogResponse } from '@/lib/use-catalog'
 import { cn } from '@/lib/utils'
@@ -36,7 +37,7 @@ async function fetcher(url: string): Promise<Payload> {
 }
 
 type AppShellProps = {
-  initialState: ViewerState | null
+  initialState?: ViewerState | null
   initialPlay?: { dramaId: string; episode?: number } | null
   initialFeed?: CatalogResponse | null
   homeSeo?: ReactNode
@@ -69,6 +70,20 @@ export function AppShell({
       ? { dramaId: initialPlay.dramaId, episode: initialPlay.episode, id: 0 }
       : null,
   )
+  // ?play=<drama>&episode=<n> links open the player; parsing them in the browser
+  // keeps the home page itself cacheable without searchParams.
+  useEffect(() => {
+    if (initialPlay) return
+    const params = new URLSearchParams(window.location.search)
+    const candidate = params.get('play') ?? params.get('drama')
+    if (!candidate || !DRAMA_ID_PATTERN.test(candidate)) return
+    const rawEpisode = Number(params.get('episode') ?? NaN)
+    const episode = Number.isFinite(rawEpisode) && rawEpisode > 0 ? Math.floor(rawEpisode) : undefined
+    setLaunchRequest({ dramaId: candidate, episode, id: Date.now() })
+    setTab('forYou')
+    setFeedImmersive(false)
+  }, [initialPlay])
+
   const [toasts, setToasts] = useState<Toast[]>([])
   const toastCounter = useRef(0)
   const queueRef = useRef<Promise<void>>(Promise.resolve())

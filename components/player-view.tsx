@@ -17,6 +17,7 @@ import { EpisodeSheet } from '@/components/episode-sheet'
 import { useViewer } from '@/components/viewer-context'
 import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
+import { embedPlayerUrl } from '@/lib/site'
 import { prefersNativeHls, useHls } from '@/lib/use-hls'
 import { usePlaybackPlan } from '@/lib/use-playback'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
@@ -132,6 +133,7 @@ export function PlayerView({
   const [episodesOpen, setEpisodesOpen] = useState(false)
   const [videoError, setVideoError] = useState(false)
   const [forceProxy, setForceProxy] = useState(false)
+  const [embed, setEmbed] = useState(false)
   const [ad, setAd] = useState<VastAd | null>(null)
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -203,7 +205,14 @@ export function PlayerView({
 
   useHls(videoRef, playbackSource, {
     version: token,
+    enabled: !embed,
     onError: failVideo,
+    onEmbed: () => {
+      setEmbed(true)
+      setBuffering(false)
+      setPlaying(false)
+      setVideoError(false)
+    },
   })
 
   const reportProgress = useCallback(
@@ -270,6 +279,7 @@ export function PlayerView({
       autoRetryRef.current = 0
       forceProxyRef.current = false
       setForceProxy(false)
+      setEmbed(false)
       setEpisode(next)
       episodeRef.current = next
       setToken((value) => value + 1)
@@ -403,7 +413,7 @@ export function PlayerView({
     setCurrentTime(time)
     // Progress is flushed on pause, seek, exit and end anyway; an interval save
     // keeps the server traffic around ten times lower than a 2.5s heartbeat.
-    if (!endedRef.current && time > 0.4 && Math.abs(time - lastSavedAtRef.current) >= 15) {
+    if (!endedRef.current && time > 0.4 && Math.abs(time - lastSavedAtRef.current) >= 30) {
       lastSavedAtRef.current = time
       reportProgress(episodeRef.current, time)
     }
@@ -611,6 +621,17 @@ export function PlayerView({
         className="absolute inset-0 size-full object-cover"
       />
 
+      {embed && (
+        <iframe
+          key={`${drama.id}-${episode}`}
+          src={embedPlayerUrl(drama.id, episode)}
+          title={`${drama.title} episode ${episode} player`}
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowFullScreen
+          className="absolute inset-0 z-[6] size-full border-0 bg-black"
+        />
+      )}
+
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 z-[3] h-36 bg-gradient-to-b from-black/85 via-black/35 to-transparent"
@@ -620,7 +641,7 @@ export function PlayerView({
         className="pointer-events-none absolute inset-x-0 bottom-0 z-[3] h-64 bg-gradient-to-t from-black via-black/70 to-transparent"
       />
 
-      {!ended && !videoError && (
+      {!embed && !ended && !videoError && (
         <button
           type="button"
           onClick={togglePlay}
@@ -629,19 +650,19 @@ export function PlayerView({
         />
       )}
 
-      {buffering && !videoError && !ended && (
+      {!embed && buffering && !videoError && !ended && (
         <span className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid -translate-x-1/2 -translate-y-1/2 place-items-center text-white">
           <Loader2 className="size-8 animate-spin" aria-hidden="true" />
         </span>
       )}
 
-      {!playing && !buffering && !ended && !videoError && (
+      {!embed && !playing && !buffering && !ended && !videoError && (
         <span className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md">
           <Play className="ml-1 size-7 fill-current" aria-hidden="true" />
         </span>
       )}
 
-      {audioBlocked && !ended && !videoError && (
+      {!embed && audioBlocked && !ended && !videoError && (
         <button
           type="button"
           onClick={toggleSound}
@@ -667,6 +688,16 @@ export function PlayerView({
           </p>
           <p className="truncate text-[14px] font-semibold text-white">{drama.title}</p>
         </div>
+        {embed && (
+          <a
+            href={embedPlayerUrl(drama.id, episode)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 rounded-full border border-white/15 bg-black/40 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md transition hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            Open player
+          </a>
+        )}
       </div>
 
       <div className="absolute bottom-[calc(136px+env(safe-area-inset-bottom))] right-3 z-20 flex flex-col items-center gap-4">
@@ -691,6 +722,7 @@ export function PlayerView({
         </RailButton>
       </div>
 
+      {!embed && (
       <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-6">
         <input
           type="range"
@@ -729,8 +761,9 @@ export function PlayerView({
           </ControlPill>
         </div>
       </div>
+      )}
 
-      {videoError && (
+      {videoError && !embed && (
         <div className="absolute inset-0 z-30 flex flex-col bg-black/85 px-6 pb-8 pt-4 backdrop-blur-md">
           <button
             type="button"
@@ -764,7 +797,7 @@ export function PlayerView({
 
       {ad && <AdInterstitial ad={ad} onClose={finishAd} />}
 
-      {showNextStory && (
+      {!embed && showNextStory && (
         <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-md">
           <Loader2 className="size-7 animate-spin text-primary" aria-hidden="true" />
           <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/75">
