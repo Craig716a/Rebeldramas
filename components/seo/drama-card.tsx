@@ -1,4 +1,3 @@
-import { SiteLink as Link } from '@/components/site-link'
 import { BadgeTag, EpisodesPill, PosterImage } from '@/components/drama-bits'
 import type { Drama } from '@/lib/dramas'
 import { dramaPath, playPath } from '@/lib/site'
@@ -15,9 +14,8 @@ export function DramaCard({
   play?: boolean
 }) {
   return (
-    <Link
-      href={play ? playPath(drama.id) : dramaPath(drama.id)}
-      prefetch={play ? false : undefined}
+    <a
+      href={play ? playPath(drama.id, 1) : dramaPath(drama.id)}
       aria-label={play ? `Play ${drama.title}` : undefined}
       className="group overflow-hidden rounded-2xl border border-white/[0.06] bg-surface transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -43,6 +41,6 @@ export function DramaCard({
           {drama.primaryTrope ?? 'Short drama'}
         </p>
       </div>
-    </Link>
+    </a>
   )
 }
