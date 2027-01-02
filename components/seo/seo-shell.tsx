@@ -1,4 +1,3 @@
-import { SiteLink as Link } from '@/components/site-link'
 import type { ReactNode } from 'react'
 import { GENRES, genrePath } from '@/lib/genres'
 
@@ -32,32 +31,32 @@ export function SeoShell({ children }: { children: ReactNode }) {
 
       <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-background/90 backdrop-blur">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-3">
-          <Link
+          <a
             href="/"
             aria-label="Rebel Dramas home"
             className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <BrandMark />
-          </Link>
+          </a>
           <nav aria-label="Primary" className="flex items-center gap-1.5">
-            <Link
+            <a
               href="/genres"
               className="rounded-full px-2.5 py-2 text-[12.5px] font-semibold text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Genres
-            </Link>
-            <Link
+            </a>
+            <a
               href="/faq"
               className="hidden rounded-full px-2.5 py-2 text-[12.5px] font-semibold text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
             >
               FAQ
-            </Link>
-            <Link
+            </a>
+            <a
               href="/#watch"
               className="inline-flex h-9 items-center rounded-full bg-primary px-4 text-[12.5px] font-bold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Watch Now
-            </Link>
+            </a>
           </nav>
         </div>
       </header>
@@ -68,13 +67,13 @@ export function SeoShell({ children }: { children: ReactNode }) {
 
       <footer className="border-t border-white/[0.06] bg-surface/50">
         <div className="mx-auto w-full max-w-3xl px-4 py-8">
-          <Link
+          <a
             href="/"
             aria-label="Rebel Dramas home"
             className="inline-flex rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <BrandMark />
-          </Link>
+          </a>
           <p className="mt-3 max-w-md text-[13px] leading-relaxed text-muted-foreground">
             Free short dramas, microdramas and vertical series, streamed in quick episodes on your
             phone or desktop.
@@ -85,33 +84,33 @@ export function SeoShell({ children }: { children: ReactNode }) {
             <ul className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 text-[13px] sm:grid-cols-3">
               {GENRES.map((genre) => (
                 <li key={genre.slug}>
-                  <Link
+                  <a
                     href={genrePath(genre.slug)}
                     className="rounded-sm text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {genre.navLabel}
-                  </Link>
+                  </a>
                 </li>
               ))}
             </ul>
           </nav>
 
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/[0.06] pt-4 text-[12.5px] text-muted-foreground">
-            <Link href="/" className="transition hover:text-foreground">
+            <a href="/" className="transition hover:text-foreground">
               Watch now
-            </Link>
-            <Link href="/genres" className="transition hover:text-foreground">
+            </a>
+            <a href="/genres" className="transition hover:text-foreground">
               All genres
-            </Link>
-            <Link href="/faq" className="transition hover:text-foreground">
+            </a>
+            <a href="/faq" className="transition hover:text-foreground">
               FAQ
-            </Link>
-            <Link href="/privacy" className="transition hover:text-foreground">
+            </a>
+            <a href="/privacy" className="transition hover:text-foreground">
               Privacy
-            </Link>
-            <Link href="/terms" className="transition hover:text-foreground">
+            </a>
+            <a href="/terms" className="transition hover:text-foreground">
               Terms
-            </Link>
+            </a>
           </div>
 
           <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground/80">
