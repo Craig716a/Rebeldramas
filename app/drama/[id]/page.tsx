@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import { SiteLink as Link } from '@/components/site-link'
 import { notFound } from 'next/navigation'
 import { ChevronRight, Play } from 'lucide-react'
 import { PosterImage } from '@/components/drama-bits'
@@ -171,12 +170,12 @@ export default async function DramaPage({ params }: Params) {
                   return (
                     <li key={trope.slug}>
                       {genre ? (
-                        <Link
+                        <a
                           href={genrePath(genre.slug)}
                           className="inline-flex rounded-full border border-white/[0.08] bg-surface-raised px-2.5 py-1 text-[11.5px] font-medium text-foreground transition hover:border-gold/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {trope.name}
-                        </Link>
+                        </a>
                       ) : (
                         <span className="inline-flex rounded-full border border-white/[0.08] bg-surface-raised px-2.5 py-1 text-[11.5px] font-medium text-foreground">
                           {trope.name}
@@ -216,12 +215,12 @@ export default async function DramaPage({ params }: Params) {
           {primaryGenre && (
             <p className="mt-3 max-w-2xl text-pretty text-[13.5px] leading-relaxed text-muted-foreground">
               If you enjoy {primaryGenre.heading.toLowerCase()}, browse the full{' '}
-              <Link
+              <a
                 href={genrePath(primaryGenre.slug)}
                 className="font-semibold text-gold underline decoration-gold/40 underline-offset-2 transition hover:text-foreground"
               >
                 {primaryGenre.navLabel.toLowerCase()} collection
-              </Link>{' '}
+              </a>{' '}
               for more series with the same kind of story.
             </p>
           )}
@@ -292,22 +291,22 @@ export default async function DramaPage({ params }: Params) {
           <ul className="mt-4 flex flex-wrap gap-2">
             {GENRES.filter((genre) => !linkedGenres.has(genre.slug)).map((genre) => (
               <li key={genre.slug}>
-                <Link
+                <a
                   href={genrePath(genre.slug)}
                   className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-surface px-3.5 py-2 text-[12.5px] font-semibold text-foreground transition hover:border-gold/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {genre.navLabel}
                   <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                </Link>
+                </a>
               </li>
             ))}
             <li>
-              <Link
+              <a
                 href="/genres"
                 className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-surface px-3.5 py-2 text-[12.5px] font-semibold text-gold transition hover:border-gold/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 All genres
-              </Link>
+              </a>
             </li>
           </ul>
         </section>
