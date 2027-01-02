@@ -162,6 +162,39 @@ function resolveAgainst(url: string, baseUrl: string): string | null {
   }
 }
 
+// Hosts that always answer browser fetches with a wildcard CORS grant, so a
+// playlist pointing at only these needs no probing before going out direct.
+function isKnownDirectMedia(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.toLowerCase()
+    if (host === 'dramabee.app') return parsed.pathname.startsWith('/px/')
+    return MYDRAMAWAVE_CORS_HOSTS.includes(host)
+  } catch {
+    return false
+  }
+}
+
+function rewritePlaylistMapped(
+  text: string,
+  baseUrl: string,
+  mapUrl: (absolute: string) => string,
+): string {
+  const output = text.split(/\r?\n/).map((line) => {
+    const trimmed = line.trim()
+    if (!trimmed) return line
+    if (trimmed.startsWith('#')) {
+      return line.replace(/URI="([^"]+)"/g, (_, uri: string) => {
+        const absolute = resolveAgainst(uri, baseUrl)
+        return absolute ? `URI="${mapUrl(absolute)}"` : `URI="${uri}"`
+      })
+    }
+    const absolute = resolveAgainst(trimmed, baseUrl)
+    return absolute ? mapUrl(absolute) : line
+  })
+  return output.join('\n')
+}
+
 export function rewritePlaylist(text: string, baseUrl: string, { direct = false } = {}): string {
   const lines = text.split(/\r?\n/)
   const output = lines.map((line) => {
@@ -460,6 +493,22 @@ export async function rewritePlaylistForPlayback(
 
   const urls = collectPlaylistUrls(text, baseUrl)
   if (urls.length === 0) return { body: text, proxied: false }
+
+  // Every entry already resolves to a mirror known to grant CORS (the /px/
+  // relay or a granting myDramaWave edge), so skip the probe round-trips and
+  // hand the browser direct URLs immediately.
+  const preferredUrls = urls.map((url) => corsPreferredMediaUrls(url)[0])
+  if (preferredUrls.every(isKnownDirectMedia)) {
+    const preferred = new Map(urls.map((url, index) => [url, preferredUrls[index]]))
+    return {
+      body: rewritePlaylistMapped(
+        text,
+        baseUrl,
+        (absolute) => preferred.get(absolute) ?? corsPreferredMediaUrls(absolute)[0],
+      ),
+      proxied: false,
+    }
+  }
 
   const ctx: ProbeContext = {
     appOrigin,

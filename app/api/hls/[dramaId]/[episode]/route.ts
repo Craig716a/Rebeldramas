@@ -104,7 +104,7 @@ export async function GET(
         // Worker at all for viewers behind the same edge cache.
         'Cache-Control': rewritten.proxied
           ? 'private, max-age=60'
-          : 'public, max-age=60, s-maxage=600, stale-while-revalidate=3600',
+          : 'public, max-age=60, s-maxage=3600, stale-while-revalidate=86400',
       },
     })
   } catch (error) {

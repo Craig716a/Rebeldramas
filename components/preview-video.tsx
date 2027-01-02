@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useHls } from '@/lib/use-hls'
 import { cn } from '@/lib/utils'
 
+// Cover previews are decorative, so each one plays only its opening seconds
+// instead of streaming a whole episode while the viewer browses the feed.
+const PREVIEW_MAX_SECONDS = 12
+
 type PreviewVideoProps = {
   src: string | null
   poster: string
@@ -25,6 +29,7 @@ export function PreviewVideo({
 }: PreviewVideoProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [failed, setFailed] = useState(false)
+  const [finished, setFinished] = useState(false)
   const soundRef = useRef(sound)
   const pausedRef = useRef(paused)
   const onAudioBlockedRef = useRef(onAudioBlocked)
@@ -35,14 +40,26 @@ export function PreviewVideo({
 
   useEffect(() => {
     setFailed(false)
+    setFinished(false)
   }, [src])
 
   // The preview URL is stored with the catalog, so the teaser streams straight
   // from the mirror and costs no Worker requests. Without one, only the poster
   // is shown.
-  useHls(videoRef, failed ? null : src, {
+  useHls(videoRef, failed || finished ? null : src, {
     onError: () => setFailed(true),
+    maxBufferLength: PREVIEW_MAX_SECONDS + 4,
   })
+
+  function handleTimeUpdate() {
+    const video = videoRef.current
+    if (!video || finished) return
+    if (video.currentTime >= PREVIEW_MAX_SECONDS) {
+      video.pause()
+      setFinished(true)
+      onAudioBlockedRef.current?.(false)
+    }
+  }
 
   useEffect(() => {
     const video = videoRef.current
@@ -95,7 +112,7 @@ export function PreviewVideo({
     }
   }, [src, failed, paused, soundRetry, sound])
 
-  if (failed || !src) return null
+  if (failed || finished || !src) return null
 
   return (
     <video
@@ -106,6 +123,7 @@ export function PreviewVideo({
       loop
       playsInline
       preload="auto"
+      onTimeUpdate={handleTimeUpdate}
       tabIndex={-1}
       aria-hidden="true"
       className={cn('absolute inset-0 size-full object-cover', className)}

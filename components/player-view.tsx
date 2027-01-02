@@ -18,6 +18,7 @@ import { useViewer } from '@/components/viewer-context'
 import { loadInterstitialAd, type VastAd } from '@/lib/ads'
 import { MAX_PROGRESS_SECONDS, formatTime, type Drama } from '@/lib/dramas'
 import { prefersNativeHls, useHls } from '@/lib/use-hls'
+import { usePlaybackPlan } from '@/lib/use-playback'
 import { patchPreference, preferenceOf } from '@/lib/viewer-helpers'
 import { cn } from '@/lib/utils'
 
@@ -116,6 +117,7 @@ export function PlayerView({
   const { state, runAction, notify } = useViewer()
   const total = drama.episodeCount
   const pref = preferenceOf(state, drama.id)
+  const { data: playbackPlan, isLoading: planLoading } = usePlaybackPlan(drama.id)
 
   const [episode, setEpisode] = useState(() => Math.min(Math.max(initialEpisode, 1), total))
   const [token, setToken] = useState(0)
@@ -190,14 +192,19 @@ export function PlayerView({
   if (prefersNativeHls()) playbackQuery.set('native', '1')
   const playbackQueryString = playbackQuery.toString()
 
-  useHls(
-    videoRef,
-    `/api/hls/${drama.id}/${episode}${playbackQueryString ? `?${playbackQueryString}` : ''}`,
-    {
-      version: token,
-      onError: failVideo,
-    },
-  )
+  // A verified direct-play verdict lets the browser fetch the playlist and
+  // segments straight from the mirror, so watching an episode costs no Worker
+  // requests at all. Dramas without a verdict keep the playlist route, and
+  // playback failures fall back to it through forceProxy.
+  const planned = playbackPlan?.episodes.find((item) => item.number === episode)
+  const directSource = !forceProxy && planned?.mode === 'direct' ? planned.url : null
+  const routeSource = `/api/hls/${drama.id}/${episode}${playbackQueryString ? `?${playbackQueryString}` : ''}`
+  const playbackSource = planLoading && !playbackPlan ? null : (directSource ?? routeSource)
+
+  useHls(videoRef, playbackSource, {
+    version: token,
+    onError: failVideo,
+  })
 
   const reportProgress = useCallback(
     (ep: number, seconds: number) => {
@@ -394,7 +401,9 @@ export function PlayerView({
     hasPlayedRef.current = true
     timeRef.current = time
     setCurrentTime(time)
-    if (!endedRef.current && time > 0.4 && Math.abs(time - lastSavedAtRef.current) >= 2.5) {
+    // Progress is flushed on pause, seek, exit and end anyway; an interval save
+    // keeps the server traffic around ten times lower than a 2.5s heartbeat.
+    if (!endedRef.current && time > 0.4 && Math.abs(time - lastSavedAtRef.current) >= 15) {
       lastSavedAtRef.current = time
       reportProgress(episodeRef.current, time)
     }

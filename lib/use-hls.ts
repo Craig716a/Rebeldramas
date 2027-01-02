@@ -8,6 +8,7 @@ type UseHlsOptions = {
   enabled?: boolean
   onError?: () => void
   onEmbed?: () => void
+  maxBufferLength?: number
 }
 
 /**
@@ -37,7 +38,7 @@ const EMBED_STATUSES = new Set([401, 403, 409, 451])
 export function useHls(
   videoRef: RefObject<HTMLVideoElement | null>,
   src: string | null,
-  { version = 0, enabled = true, onError, onEmbed }: UseHlsOptions = {},
+  { version = 0, enabled = true, onError, onEmbed, maxBufferLength = 24 }: UseHlsOptions = {},
 ) {
   const onErrorRef = useRef(onError)
   const onEmbedRef = useRef(onEmbed)
@@ -60,7 +61,7 @@ export function useHls(
 
     const hls = new Hls({
       enableWorker: true,
-      maxBufferLength: 24,
+      maxBufferLength,
       backBufferLength: 10,
       startFragPrefetch: true,
       manifestLoadPolicy: {
@@ -204,5 +205,5 @@ export function useHls(
       destroyed = true
       hls.destroy()
     }
-  }, [videoRef, src, version, enabled])
+  }, [videoRef, src, version, enabled, maxBufferLength])
 }
