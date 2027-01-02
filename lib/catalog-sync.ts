@@ -491,3 +491,74 @@ export async function syncCatalogNow(): Promise<CatalogSyncResult> {
   }
   return result
 }
+
+
+type UpstreamTrope = { slug: string; name: string; dramaCount: number }
+
+function parseTropeIndex(html: string): UpstreamTrope[] {
+  const found = new Map<string, UpstreamTrope>()
+  const pattern = /<a\\b[^>]*href=["']\\/trope\\/([a-z0-9-]+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi
+  for (const match of html.matchAll(pattern)) {
+    const slug = match[1]
+    const label = decodeEntities(match[2].replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim())
+    const countMatch = /(?:^|\\s)([\\d,]+)\\s*$/.exec(label)
+    const name = label.replace(/\\s+[\\d,]+\\s*$/, '').trim()
+    if (!slug || !name) continue
+    found.set(slug, { slug, name, dramaCount: countMatch ? Number(countMatch[1].replace(/,/g, '')) : 0 })
+  }
+  return [...found.values()]
+}
+
+/** Imports DramaBee's real trope index and associates each trope with its listed dramas. */
+export async function syncDramaBeeTropeCatalog(): Promise<{ tropes: number; associations: number }> {
+  const response = await fetch(`${ORIGIN}/tropes`, {
+    headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', Referer: `${ORIGIN}/` },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!response.ok) throw new Error(`DramaBee trope index: HTTP ${response.status}`)
+  const tropeIndex = parseTropeIndex(await response.text())
+  if (tropeIndex.length === 0) throw new Error('DramaBee trope index returned no parseable categories')
+
+  let associations = 0
+  await getDb().transaction(async (tx) => {
+    for (let offset = 0; offset < tropeIndex.length; offset += 100) {
+      const chunk = tropeIndex.slice(offset, offset + 100)
+      await tx.insert(tropes).values(chunk.map((item, index) => ({
+        slug: item.slug,
+        name: item.name,
+        dramaCount: item.dramaCount,
+        featuredRank: offset + index,
+      }))).onConflictDoUpdate({
+        target: tropes.slug,
+        set: { name: sql`excluded.name`, dramaCount: sql`excluded.drama_count`, featuredRank: sql`excluded.featured_rank` },
+      })
+    }
+  })
+
+  await runWithConcurrency(tropeIndex, 6, async (trope) => {
+    const pageResponse = await fetch(`${ORIGIN}/trope/${trope.slug}`, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', Referer: `${ORIGIN}/tropes` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
+    })
+    if (!pageResponse.ok) return
+    const cards = parseCards(await pageResponse.text())
+    if (cards.length === 0) return
+    await upsertFullCatalogBatch(cards.map((card, index) => ({
+      ...card,
+      featuredRank: FULL_IMPORT_RANK_STEP * 900 + index,
+    })), false)
+    await getDb().transaction(async (tx) => {
+      for (const card of cards) {
+        await tx.insert(dramaTropes).values({
+          tropeSlug: trope.slug,
+          dramaId: card.id,
+          position: cards.indexOf(card),
+        }).onConflictDoNothing()
+      }
+    })
+    associations += cards.length
+  })
+  return { tropes: tropeIndex.length, associations }
+}
