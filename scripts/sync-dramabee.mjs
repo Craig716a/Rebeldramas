@@ -7,7 +7,8 @@ const ORIGIN = 'https://dramabee.app'
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const CONCURRENCY = 6
-const MAX_NEW_PAGES = 260
+const MAX_NEW_PAGES = 1000
+const tropesOnly = process.argv.includes('--tropes-only')
 
 function loadEnv() {
   if (process.env.PRISMA_DATABASE_URL || process.env.DATABASE_URL) return
@@ -141,8 +142,7 @@ async function insertDramas(db, rows) {
     await db.query(
       `INSERT INTO dramas (id, source_id, title, poster, episode_count, featured_rank)
        VALUES ${values}
-       ON CONFLICT (id) DO UPDATE SET
-         source_id = EXCLUDED.source_id,
+       ON CONFLICT (source_id) DO UPDATE SET
          title = EXCLUDED.title,
          poster = EXCLUDED.poster,
          episode_count = EXCLUDED.episode_count,
@@ -229,10 +229,12 @@ async function main() {
   if (!tropesOnly) {
     console.log('Reading DramaBee /new index...')
     const firstPage = await fetchHtml(`${ORIGIN}/new`)
-    const lastPage = Math.max(
-      ...[...firstPage.matchAll(/href="\/new\/(\d+)"/g)].map((match) => Number(match[1])),
-    )
-    const pageCount = Math.min(lastPage || 1, MAX_NEW_PAGES)
+    const pageLinks = [...firstPage.matchAll(/href="\/new\/(\d+)"/g)].map((match) => Number(match[1]))
+    const lastPage = Math.max(1, ...pageLinks)
+    if (lastPage > MAX_NEW_PAGES) {
+      throw new Error(`DramaBee exposes ${lastPage} pages, above the safe limit of ${MAX_NEW_PAGES}`)
+    }
+    const pageCount = lastPage
     console.log(`Detected ${pageCount} catalog pages`)
 
     const pageUrls = Array.from({ length: pageCount }, (_, index) =>
@@ -244,13 +246,21 @@ async function main() {
       return parseCards(html)
     })
 
+    const emptyPages = pages.flatMap((cards, index) => (cards.length === 0 ? [index + 1] : []))
+    if (emptyPages.length > 0) {
+      throw new Error(`No drama cards parsed from catalog page(s): ${emptyPages.join(', ')}`)
+    }
+
     const rows = []
+    const seenSourceIds = new Set()
     pages.flat().forEach((card) => {
-      if (knownDramaIds.has(card.id)) return
+      if (knownDramaIds.has(card.id) || seenSourceIds.has(card.sourceId)) return
       knownDramaIds.add(card.id)
+      seenSourceIds.add(card.sourceId)
       rows.push({ ...card, featuredRank: rows.length })
     })
-    console.log(`Parsed ${rows.length} dramas`)
+    if (rows.length === 0) throw new Error('No unique dramas were parsed from the full catalog')
+    console.log(`Parsed ${rows.length} unique dramas`)
     await insertDramas(db, rows)
   } else {
     const result = await db.query('SELECT id FROM dramas')

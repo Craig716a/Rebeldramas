@@ -1,4 +1,4 @@
-import { inArray, sql } from 'drizzle-orm'
+import { inArray, or, sql } from 'drizzle-orm'
 import { seedMissingEpisodes } from './catalog'
 import { getDb } from './db'
 import { dramas } from './db/schema'
@@ -19,6 +19,10 @@ const FULL_SEED_BUDGET_MS = 8000
 const PAGE_TIMEOUT_MS = 5000
 const UPDATE_CHUNK = 200
 const INSERT_CHUNK = 200
+const FULL_IMPORT_MAX_PAGES = 1000
+const FULL_IMPORT_PAGE_LIMIT = 20
+const FULL_IMPORT_CONCURRENCY = 4
+const FULL_IMPORT_RANK_STEP = 1000
 
 const CARD_PATTERN =
   /<article class="card" data-id="(\d+)" data-eps="(\d+)">\s*<a href="\/drama\/([^"]+)">\s*<div class="poster"><img src="([^"]+)" alt="([^"]*)"/g
@@ -65,6 +69,32 @@ function parseCards(html: string): UpstreamCard[] {
     })
   }
   return cards
+}
+
+function pageCountFromHtml(html: string): number {
+  const pageNumbers = [...html.matchAll(/href=["']\/new\/(\d+)["']/g)].map((match) => Number(match[1]))
+  const pageCount = Math.max(1, ...pageNumbers)
+  if (!Number.isSafeInteger(pageCount) || pageCount > FULL_IMPORT_MAX_PAGES) {
+    throw new Error(`DramaBee catalog page count exceeds the safe limit of ${FULL_IMPORT_MAX_PAGES}`)
+  }
+  return pageCount
+}
+
+async function runWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let cursor = 0
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor++
+      results[index] = await worker(items[index])
+    }
+  })
+  await Promise.all(runners)
+  return results
 }
 
 async function fetchNewPage(page: number, timeoutMs: number): Promise<string> {
@@ -249,6 +279,156 @@ async function runSyncPass(
   `)
 
   return { added: newCards.length, updated: episodeUpdates.length, pages, caughtUp }
+}
+
+type RankedCatalogCard = UpstreamCard & { featuredRank: number }
+
+export type FullCatalogSyncResult = {
+  startPage: number
+  pageCount: number
+  pagesProcessed: number
+  dramasProcessed: number
+  added: number
+  updated: number
+  nextPage: number
+  done: boolean
+  dryRun: boolean
+}
+
+async function upsertFullCatalogBatch(
+  cards: RankedCatalogCard[],
+  dryRun: boolean,
+): Promise<{ dramasProcessed: number; added: number; updated: number }> {
+  const existingRows = await getDb()
+    .select({ id: dramas.id, sourceId: dramas.sourceId })
+    .from(dramas)
+    .where(
+      or(
+        inArray(dramas.id, cards.map((card) => card.id)),
+        inArray(dramas.sourceId, cards.map((card) => card.sourceId)),
+      ),
+    )
+  const existingById = new Map(existingRows.map((row) => [row.id, row]))
+  const existingBySourceId = new Map(existingRows.map((row) => [row.sourceId, row]))
+
+  const normalizedCards = cards.map((card) => {
+    const existingSource = existingBySourceId.get(card.sourceId)
+    const existingId = existingById.get(card.id)
+    if (existingSource) return { ...card, id: existingSource.id }
+    if (existingId && existingId.sourceId !== card.sourceId) {
+      throw new Error(`DramaBee slug ${card.id} is already assigned to another source ID`)
+    }
+    return card
+  })
+  const uniqueCards = [...new Map(normalizedCards.map((card) => [card.sourceId, card])).values()]
+  const added = uniqueCards.filter((card) => !existingBySourceId.has(card.sourceId)).length
+  const updated = uniqueCards.length - added
+
+  if (!dryRun) {
+    await getDb().transaction(async (tx) => {
+      for (let offset = 0; offset < uniqueCards.length; offset += INSERT_CHUNK) {
+        const chunk = uniqueCards.slice(offset, offset + INSERT_CHUNK)
+        const values = chunk.map(
+          (card) => sql`(${card.id}, ${card.sourceId}, ${card.title}, ${card.poster}, ${card.episodeCount}, ${card.featuredRank}, now())`,
+        )
+        await tx.execute(sql`
+          INSERT INTO dramas (id, source_id, title, poster, episode_count, featured_rank, synced_at)
+          VALUES ${sql.join(values, sql`, `)}
+          ON CONFLICT (source_id) DO UPDATE SET
+            title = EXCLUDED.title,
+            poster = EXCLUDED.poster,
+            episode_count = EXCLUDED.episode_count,
+            featured_rank = LEAST(dramas.featured_rank, EXCLUDED.featured_rank),
+            synced_at = now()
+        `)
+      }
+    })
+  }
+
+  return { dramasProcessed: uniqueCards.length, added, updated }
+}
+
+/** Imports a bounded range of DramaBee listing pages without stopping at known dramas. */
+export async function syncFullCatalogRange(
+  startPage: number,
+  pageLimit: number,
+  dryRun = false,
+): Promise<FullCatalogSyncResult> {
+  if (!Number.isSafeInteger(startPage) || startPage < 1) throw new Error('startPage must be a positive integer')
+  if (
+    !Number.isSafeInteger(pageLimit) ||
+    pageLimit < 1 ||
+    pageLimit > FULL_IMPORT_PAGE_LIMIT
+  ) {
+    throw new Error(`pageLimit must be between 1 and ${FULL_IMPORT_PAGE_LIMIT}`)
+  }
+
+  const firstPageHtml = await fetchNewPage(1, PAGE_TIMEOUT_MS)
+  const firstPageCards = parseCards(firstPageHtml)
+  if (firstPageCards.length === 0) throw new Error('DramaBee /new returned no parseable drama cards')
+  const pageCount = pageCountFromHtml(firstPageHtml)
+  if (startPage > pageCount) {
+    return {
+      startPage,
+      pageCount,
+      pagesProcessed: 0,
+      dramasProcessed: 0,
+      added: 0,
+      updated: 0,
+      nextPage: pageCount + 1,
+      done: true,
+      dryRun,
+    }
+  }
+
+  const endPage = Math.min(pageCount, startPage + pageLimit - 1)
+  const pageNumbers = Array.from({ length: endPage - startPage + 1 }, (_, index) => startPage + index)
+  const pageResults = await runWithConcurrency(pageNumbers, FULL_IMPORT_CONCURRENCY, async (page) => {
+    const cards = page === 1 ? firstPageCards : parseCards(await fetchNewPage(page, PAGE_TIMEOUT_MS))
+    if (cards.length === 0) throw new Error(`DramaBee /new/${page} returned no parseable drama cards`)
+    if (cards.length >= FULL_IMPORT_RANK_STEP) throw new Error(`DramaBee /new/${page} has too many cards to rank safely`)
+    return { page, cards }
+  })
+
+  const cardsBySourceId = new Map<number, RankedCatalogCard>()
+  const sourceIdBySlug = new Map<string, number>()
+  for (const { page, cards } of pageResults) {
+    for (const [index, card] of cards.entries()) {
+      if (
+        !Number.isSafeInteger(card.sourceId) ||
+        card.sourceId < 1 ||
+        !Number.isSafeInteger(card.episodeCount) ||
+        card.episodeCount < 0 ||
+        !card.id ||
+        !card.title ||
+        !card.poster
+      ) {
+        throw new Error(`DramaBee /new/${page} contains an invalid drama card`)
+      }
+      const previousSourceId = sourceIdBySlug.get(card.id)
+      if (previousSourceId !== undefined && previousSourceId !== card.sourceId) {
+        throw new Error(`DramaBee slug ${card.id} maps to multiple source IDs`)
+      }
+      sourceIdBySlug.set(card.id, card.sourceId)
+      if (!cardsBySourceId.has(card.sourceId)) {
+        cardsBySourceId.set(card.sourceId, {
+          ...card,
+          featuredRank: (page - 1) * FULL_IMPORT_RANK_STEP + index,
+        })
+      }
+    }
+  }
+
+  const writeResult = await upsertFullCatalogBatch([...cardsBySourceId.values()], dryRun)
+  return {
+    startPage,
+    pageCount,
+    pagesProcessed: pageNumbers.length,
+    ...writeResult,
+    nextPage: endPage + 1,
+    done: endPage >= pageCount,
+    dryRun,
+  }
 }
 
 function startPass(
