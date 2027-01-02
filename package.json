@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/migrate-to-prisma-postgres.mjs --schema-only",
     "build": "next build",
     "start": "next start",
     "sync:catalog": "node scripts/sync-dramabee.mjs",
